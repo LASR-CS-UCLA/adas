@@ -44,14 +44,14 @@ my_atoi(char digit)
 int 
 not_all_frozen(int *list, int number_of_nodes)
 {
-    int i;
+    int i,j=0;
     
     for (i=0; i<number_of_nodes; i++) 
 	{
 	    if (list[i] == UNFROZEN)
-		return 1;
+		j++;
 	}
-    return 0;
+   return j;
 }
 
 void 
@@ -99,11 +99,12 @@ min_cost(ROUTING_ENTRY **result, int router, int *list, int number_of_nodes)
  */
 
 void 
-Dijkstra(ROUTING_ENTRY **rentry, int MyNode, int NumNodes, int **topology)
+Dijkstra(ROUTING_ENTRY **rentry, int MyNode, int NumNodes, int
+**topology)
 {
     int        i,j;
-    int        *list=(int *)malloc(NumNodes*sizeof(int));
     int        last_frozen;
+    int* list=(int *)malloc(NumNodes*sizeof(int));
     
     for (i=0; i<NumNodes; i++) 
 	{
@@ -134,8 +135,8 @@ Dijkstra(ROUTING_ENTRY **rentry, int MyNode, int NumNodes, int **topology)
 	    j=min_cost(rentry, MyNode, list, NumNodes);
 	    list[j]=FROZEN;
 	    last_frozen = j;
-	}	
-    free(list);
+	}
+    free(list);	
 } /* Dijkstra() */
 
 void
@@ -218,13 +219,14 @@ print_table(ROUTING_ENTRY  **routing_table, int number_of_nodes)
  ********************************************************************/
 
 void
-initialize_routing_table(adj_entry AdjacencyMatrix[MAX_NODE_NUMBER][MAX_NODE_NUMBER],int NumNodes, ename dvmrp[MAX_PARTITION_NUM], int NumPartition, int *NodeMap, int trace_level, ename rip[], int domains, int* DomainMap ) 
+initialize_routing_table(adj_entry AdjacencyMatrix[MAX_NODE_NUMBER][MAX_NODE_NUMBER],int NumNodes, ename dvmrp[MAX_PARTITION_NUM], int NumPartition, int trace_level, ename rip[], int domains, int* DomainMap ) 
 {
     int         i,j;
     ADDRESS     ThisRouter, source, DownRouter;
     ROUTING_ENTRY  **rentry;
     int **topology;
-    
+    int* list;
+
     /* allocate routing table for all the nodes */
     rentry = (ROUTING_ENTRY  **)malloc(sizeof(ROUTING_ENTRY *) * NumNodes);
     if (rentry == NULL)
@@ -288,11 +290,13 @@ initialize_routing_table(adj_entry AdjacencyMatrix[MAX_NODE_NUMBER][MAX_NODE_NUM
 	} /* for, i */
 
     /* Implement Dijkstra's algorithm to get the shortest path to node i from all other nodes */
+
     for (i=0; i< NumNodes; i++) 
 	{
 	    Dijkstra(rentry, i, NumNodes, topology);
 	    Compute_EGP(rentry, i, NumNodes, topology);
 	}
+   
     
     /* copy the (bw, delay) link information to the routing table */
 	
@@ -317,7 +321,7 @@ initialize_routing_table(adj_entry AdjacencyMatrix[MAX_NODE_NUMBER][MAX_NODE_NUM
     /* distribute routing table to dvmrp entities */
     for (i = 0; i < NumNodes; i++) 
 	{
-	    send add_routing_entry{i, rentry[i]::NumNodes*sizeof(ROUTING_ENTRY),NumNodes} to dvmrp[NodeMap[i]];		
+	    send add_routing_entry{i, rentry[i]::NumNodes*sizeof(ROUTING_ENTRY),NumNodes} to dvmrp[0];		
 	}
     /* distribute routing table to rip entities */
    
@@ -345,7 +349,7 @@ initialize_routing_table(adj_entry AdjacencyMatrix[MAX_NODE_NUMBER][MAX_NODE_NUM
 		    DownRouter = i; 
 		    send add_down_router{
 			ThisRouter, source, DownRouter
-			  } to dvmrp[NodeMap[ThisRouter]];
+			  } to dvmrp[0];
 		    if ((int)DomainMap[ThisRouter]>=0)
 			send add_down_router{
 			    ThisRouter, source, DownRouter

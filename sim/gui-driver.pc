@@ -23,8 +23,8 @@
 /* function declarations */
 int establish(int);
 char itoa(int);
-void check_request(int i, int seed, int trace_level, int filter_policy, int from_table_policy, int bad_traffic);
-void start_simulation(int initial_seed, int trace_level, int filter_policy, int from_table_policy, int bad_traffic);
+void check_request(int i, int seed, int trace_level, int filter_policy, int from_table_policy, int bad_traffic, int bad_mean);
+void start_simulation(int initial_seed, int trace_level, int filter_policy, int from_table_policy, int bad_traffic, int bad_mean);
 void simulate(int, int, int, int, int);
 
 int read_data(int,char *,int);
@@ -54,7 +54,6 @@ int n_domains;		/* Number of DS domains*/
 int n_filters;		/* Number of filters*/
 int currentID = 0;
 
-int NumPartition;		
 int NumModule;
 
 ename 	ParsecSenders[MAX_NODE_NUMBER]; 
@@ -62,17 +61,16 @@ ename 	ParsecReceivers[MAX_NODE_NUMBER];
 ename 	ParsecTcpSenders[MAX_NODE_NUMBER]; 
 ename 	ParsecTcpReceivers[MAX_NODE_NUMBER]; 
 BBinfo	ParsecBBs[MAX_DOM_NUMBER];
-ename 	channel[MAX_PARTITION_NUM];
-ename 	dvmrp[MAX_PARTITION_NUM];
+ename 	channel;
+ename 	dvmrp;
 ename   rip[MAX_DOM_NUMBER];
 ename   ia[MAX_DOM_NUMBER];
-ename	ralloc[MAX_PARTITION_NUM];
-ename 	tcp[MAX_PARTITION_NUM];
+ename	ralloc;
+ename 	tcp;
 ename   ParsecStatistics;
 
 ename bgp;
 
-int 	NodeMap[MAX_NODE_NUMBER];
 int 	DomainMap[MAX_NODE_NUMBER];
 
 /* PARSEC related globals */
@@ -120,21 +118,27 @@ entity driver(int argc, char **argv) stacksize (4000000)
     int i;
     int trace_level;
     int seed;
-    int filter_policy;
-    int from_table_policy;
-    int bad_traffic;
+    int filter_policy=0;
+    int from_table_policy=0;
+    int bad_traffic=0;
+    int bad_mean=1;
 
     if (argc < 5) 
 	{
-		printf("Usage: %s <port-number> <seed> <receiver_adaptation_type> <EWMA=0/TIME_WINDOW=1> [trace_level]\n",argv[0]);
+		printf("Usage: %s <port-number> <filter_on> <FROM_algorithm_on> <bad_packets_on> <bad_mean>\n",argv[0]);
 		exit(1);
     	}
-    srand(time(0));		
+    //srand(time(0));		
     PORT = atoi(argv[1]);
     seed = rand();
-    filter_policy = atoi(argv[2]);
-    from_table_policy = atoi(argv[3]);
-    bad_traffic = atoi(argv[4]);
+    if (argc>1)
+    	filter_policy = atoi(argv[2]);
+    if (argc>2)
+    	from_table_policy = atoi(argv[3]);
+    if (argc>3)
+    	bad_traffic = atoi(argv[4]);
+    if (argc>4)
+    	bad_mean = atoi(argv[5]);
 
     trace_level = DEF_TRACE;
     
@@ -159,7 +163,7 @@ entity driver(int argc, char **argv) stacksize (4000000)
     close(s);
     while (first_time) 
 	{
-	    check_request(t,seed, trace_level, filter_policy, from_table_policy, bad_traffic);
+	    check_request(t,seed, trace_level, filter_policy, from_table_policy, bad_traffic, bad_mean);
 	}
     
     /* And now, go into receive mode where the various entities
@@ -176,7 +180,7 @@ entity driver(int argc, char **argv) stacksize (4000000)
  *
  */
 
-void check_request(int s, int seed, int trace_level, int filter_policy, int from_table_policy, int bad_traffic)
+void check_request(int s, int seed, int trace_level, int filter_policy, int from_table_policy, int bad_traffic, int bad_mean)
 {
     	Request req;
     	Reply rep;
@@ -326,7 +330,7 @@ void check_request(int s, int seed, int trace_level, int filter_policy, int from
 	    case N_STEPS:
 		if (first_time) 
 		    {
-			start_simulation(seed, trace_level, filter_policy, from_table_policy, bad_traffic);
+			start_simulation(seed, trace_level, filter_policy, from_table_policy, bad_traffic, bad_mean);
 			first_time = 0;
 		    }	
 		/* collect state */
@@ -426,7 +430,7 @@ void add_edge(int s, int d, long delay, long bw, int quetype, int min_thres, int
 }
 
 
-void start_simulation(int initial_seed, int trace_level, int filter_policy, int from_table_policy, int bad_traffic) {
+void start_simulation(int initial_seed, int trace_level, int filter_policy, int from_table_policy, int bad_traffic, int bad_mean) {
   
     int		i, j, k;
     sockaddr_in dest[MAX_REC_NUM], src;
@@ -445,22 +449,19 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
     FILE* chantrace;
 
     seeds[0] = seeds[1] = seeds[2] = (short)initial_seed;
-    NumPartition = MAX_PARTITION_NUM; /* API.h */
   
     /* create one entity to gather statistics */
     ParsecStatistics = new Statistics(self);
 
     chantrace=fopen("traces/packettrace.txt","w");
 	
+    channel = new CHANNEL(self, 0, 100, 1, trace_level,ParsecStatistics, chantrace, filter_policy, from_table_policy); 
+    dvmrp   = new DVMRP(self, 0, trace_level,ParsecStatistics);
+    ralloc = new Ralloc(self, 0, trace_level,1,ParsecStatistics);
+    tcp = new TCP(self, 0, trace_level,ParsecStatistics);
     /* first the Channel related stuff... */
-    for (i = 0; i < NumPartition; i++) 
-	{
-	    channel[i] = new CHANNEL(self, i, 100, 1, trace_level,ParsecStatistics, chantrace, filter_policy, from_table_policy); 
-	    dvmrp[i]   = new DVMRP(self, i, trace_level,ParsecStatistics);
-	    ralloc[i] = new Ralloc(self, i, trace_level,1,ParsecStatistics);
-	    tcp[i] = new TCP(self, i, trace_level,ParsecStatistics);
-	}
-    while(allocs_created < NumPartition) 
+
+    while(allocs_created < 1) 
 	{
 	    receive(top_over tov) 
 	      {	    
@@ -471,10 +472,6 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
     /* the following loop is MapNodes */
     /* we cyclically assign nodes to partitions based on their node id */
 
-    for (i = 0; i < n_nodes; i++)
-	{
-	    NodeMap[i] = (i * NumPartition) / n_nodes;
-	}
     for (i = 0; i < n_nodes; i++) 
 	{
 	    switch (Nodes[i].type) 
@@ -486,7 +483,7 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
 		    memcpy((struct link_char *)linkinfo, (struct link_char *)(Nodes[i].neighbors), sizeof(struct link_char)*Nodes[i].howmany);
 		    send node_char_msg {
 			Nodes[i].id, Nodes[i].howmany, linkinfo,Nodes[i].type, Nodes[i].domain
-			  } to ralloc[NodeMap[i]];
+			  } to ralloc;
 				
 		    break;
 		case BB:
@@ -519,7 +516,7 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
 		    for (j = 0; j < NUM_OF_TPARMS; j++)
 			tspec_parms[j] = Nodes[i].tspecs[j];
 		    ParsecSenders[n_senders++] = new RSVP_Sender(self, dest, Nodes[i].num_of_rec, src, tspec_parms, Nodes[i].sender_type,
-			Nodes[i].sender_traffic, trace_level, Nodes[i].start, Nodes[i].sleep,ParsecStatistics, bad_traffic);
+			Nodes[i].sender_traffic, trace_level, Nodes[i].start, Nodes[i].sleep,ParsecStatistics, bad_traffic, bad_mean);
 		    break;
 		case RECEIVER:
 		    /* can be either -1 or "itself" depending where 
@@ -568,13 +565,12 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
 	  send node_to_create{ 
 	      node_id, Nodes[node_id].domain,Nodes[node_id].type 
 		} to ParsecStatistics;
-	  partition = NodeMap[node_id];
 	  send node_to_create{ 
 	      node_id, Nodes[node_id].domain,Nodes[node_id].type 
-		} to channel[partition];
+		} to channel;
 	  send node_to_create{ 
 	      node_id, Nodes[node_id].domain,Nodes[node_id].type 
-		} to dvmrp[partition];
+		} to dvmrp;
 	  if ((int)Nodes[node_id].domain>=0)
 	      {
 		  send node_to_create{ 
@@ -594,7 +590,7 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
 	  if(Nodes[node_id].type == TCP_SENDER || Nodes[node_id].type == TCP_RECEIVER)
 	      send node_to_create{ 
 	      node_id, Nodes[node_id].domain,Nodes[node_id].type 
-		} to tcp[partition];
+		} to tcp;
 
           if(Nodes[node_id].type == ROUTER_BORDER)
                 send bnode_to_create{
@@ -606,23 +602,19 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
 
   for ( filter_id = 0; filter_id < n_filters; filter_id++) 
       {
-	  partition = NodeMap[Filters[filter_id].node];
 	  send filter_add {
 	      Filters[filter_id].node, Filters[filter_id].src, Filters[filter_id].dst, Filters[filter_id].proto
-		} to channel[partition];
+		} to channel;
       }
 
   send top_over{} to ParsecStatistics;
   send start_simulation{} to ParsecStatistics;
-  
+  send num_domains{n_domains} to ParsecStatistics;
   /* finish assigning nodes */
-  for( j = 0; j < NumPartition; j++)
-      {
-	  send top_over{} to channel[j];
-	  send top_over{} to dvmrp[j];
-	  send top_over{} to tcp[j];
-	  send top_over{} to ralloc[j];
-      }
+  send top_over{} to channel;
+  send top_over{} to dvmrp;
+  send top_over{} to tcp;
+  send top_over{} to ralloc;
   for (j = 0; j < n_domains; j++)
       send top_over{} to rip[j];
   for (j = 0; j < n_domains; j++)
@@ -630,29 +622,24 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
 
   send top_over{} to bgp;
                 
-  for( j = 0; j < NumPartition; j++ )
-      {
-	  send local_entity{ IPPROTO_DVMRP, dvmrp[j], -1 } to channel[j];
-	  send local_entity{ IPPROTO_TCP, tcp[j], -1 } to channel[j];
-	  send local_entity{ IPPROTO_INDRA, ralloc[j], -1} to channel[j];
-	  send local_entity{ IPPROTO_CHANNEL, channel[j], -1 } to dvmrp[j];
-	  for (i = 0; i < n_domains; i++)
-	  	send local_entity{ IPPROTO_CHANNEL, channel[j], -1 } to rip[i];
-	  for (i = 0; i < n_domains; i++)
-	  	send local_entity{ IPPROTO_CHANNEL, channel[j], -1 } to ia[i];
-	  send local_entity{ IPPROTO_CHANNEL, channel[j], -1 } to tcp[j];
-	  send local_entity{ IPPROTO_CHANNEL, channel[j], -1 } to ralloc[j];
-	  send local_entity{ IPPROTO_DVMRP, dvmrp[j], -1} to ralloc[j];
-      }
+  send local_entity{ IPPROTO_DVMRP, dvmrp, -1 } to channel;
+  send local_entity{ IPPROTO_CHANNEL, channel, -1 } to dvmrp;
+  send local_entity{ IPPROTO_DVMRP, dvmrp, -1} to ralloc;
+  send local_entity{ IPPROTO_TCP, tcp, -1 } to channel;
+  send local_entity{ IPPROTO_INDRA, ralloc, -1} to channel;
   for (i = 0; i < n_domains; i++)
-      for (j = 0; j < NumPartition; j++ )
+  	send local_entity{ IPPROTO_CHANNEL, channel, -1 } to rip[i];
+  for (i = 0; i < n_domains; i++)
+  	send local_entity{ IPPROTO_CHANNEL, channel, -1 } to ia[i];
+  send local_entity{ IPPROTO_CHANNEL, channel, -1 } to tcp;
+  send local_entity{ IPPROTO_CHANNEL, channel, -1 } to ralloc;
+  for (i = 0; i < n_domains; i++)
 	  {
-	      send local_entity{ IPPROTO_RIP, rip[i], -1 } to channel[j];
-	      send local_entity{ IPPROTO_IA, ia[i], -1 } to channel[j];
+	      send local_entity{ IPPROTO_IA, ia[i], -1 } to channel;
+	      send local_entity{ IPPROTO_RIP, rip[i], -1 } to channel;
 	  }
-
-  for(j = 0; j < NumPartition; j++)  
-        send local_entity{ IPPROTO_BGP, bgp, -1} to channel[j];
+	
+  send local_entity{ IPPROTO_BGP, bgp, -1} to channel;
                 
   for(j = 0; j < n_domains; j++)
         send local_entity{ IPPROTO_BGP, bgp, -1} to rip[j];
@@ -676,7 +663,6 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
   tcp_rec = 0; 
   for ( j = 0; j < n_nodes; j++ )	
       {
-	  partition = NodeMap[j];
 	  switch (Nodes[j].type) 
 	      {
 	      case ROUTER:
@@ -717,12 +703,12 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
 	      case SENDER:
 		  send local_entity{ 
 		      IPPROTO_RSVP, ParsecSenders[sen], j 
-			} to channel[partition];
+			} to channel;
 		  send local_entity{ 
-		      IPPROTO_CHANNEL, channel[partition], -1 
+		      IPPROTO_CHANNEL, channel, -1 
 			} to ParsecSenders[sen];
 		  send local_entity{ 
-		      IPPROTO_DVMRP, dvmrp[partition], -1
+		      IPPROTO_DVMRP, dvmrp, -1
 			} to ParsecSenders[sen];	
 		  if ((int)Nodes[j].domain>=0)
 		      send local_entity{ 
@@ -737,12 +723,12 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
 	      case RECEIVER:
 		  send local_entity{ 
 		      IPPROTO_RSVP, ParsecReceivers[rec], j 
-			} to channel[partition];
+			} to channel;
 		  send local_entity{ 
-		      IPPROTO_CHANNEL, channel[partition], -1 
+		      IPPROTO_CHANNEL, channel, -1 
 			} to ParsecReceivers[rec];
 		  send local_entity{ 
-		      IPPROTO_DVMRP, dvmrp[partition], -1
+		      IPPROTO_DVMRP, dvmrp, -1
 			} to ParsecReceivers[rec];
 		  if ((int)Nodes[j].domain>=0)
 		      send local_entity{ 
@@ -756,22 +742,22 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
 		  break;
 	      case TCP_SENDER:
 		  send local_entity{ 
-		      IPPROTO_CHANNEL, channel[partition], -1 
+		      IPPROTO_CHANNEL, channel, -1 
 			} to ParsecTcpSenders[tcp_sen];
 		  send local_entity{ 
 		      IPPROTO_TCP_APP, ParsecTcpSenders[tcp_sen], j 
-			} to tcp[partition];
+			} to tcp;
 		  send local_entity{ 
-		      IPPROTO_TCP, tcp[partition], -1 
+		      IPPROTO_TCP, tcp, -1 
 			} to ParsecTcpSenders[tcp_sen];
 		  tcp_sen++;
 		  break;
 	      case TCP_RECEIVER:
 		  send local_entity{ 
 		      IPPROTO_TCP_APP, ParsecTcpReceivers[tcp_rec], j 
-			} to tcp[partition];
+			} to tcp;
 		  send local_entity{ 
-		      IPPROTO_TCP, tcp[partition], -1 
+		      IPPROTO_TCP, tcp, -1 
 			} to ParsecTcpReceivers[tcp_rec];
 		  tcp_rec++;				 
 		  break;
@@ -780,13 +766,10 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
   if (sen != n_senders || rec != n_receivers || bb!=n_bbs || tcp_sen != n_tcp_senders || tcp_rec != n_tcp_receivers )
       printf("THERE IS AN ERROR IN THE CODE!\n");
   /* end of informing local comm. topology */
-  for( j = 0; j < NumPartition; j++)
-      {
-	  send top_over{} to channel[j];
-	  send top_over{} to dvmrp[j];
-	  send top_over{} to tcp[j];
-	  send top_over{} to ralloc[j];
-      }
+  send top_over{} to channel;
+  send top_over{} to dvmrp;
+  send top_over{} to tcp;
+  send top_over{} to ralloc;
   for (j = 0; j < n_domains; j++)
       {
 	  send top_over{} to rip[j];
@@ -817,14 +800,6 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
       }
   
 
-  /* inform channel entities about the rest of the channel entities  */
-  for( j = 0; j < NumPartition; j++ )
-      {
-	  send remote_entity{ 
-	      channel::NumPartition*sizeof(ename), NumPartition, NodeMap::n_nodes*sizeof(int), n_nodes 
-		}to channel[j]; 
-      }
-
   for (j = 0; j < n_bbs; j++) 
       {
 	  for(k = 0; k < n_bbs; k++) 
@@ -837,13 +812,10 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
 	  
   bbentity.domainnum = n_bbs;
   
-  for(j = 0; j < NumPartition; j++) 
-      {
-	  send bbentity 
-	    to channel[j];
-	  send bbentity 
-	    to ralloc[j];
-      }
+  send bbentity 
+    to channel;
+  send bbentity 
+    to ralloc;
 
   /* end of assign_nodes */
 
@@ -877,8 +849,7 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
 	  }
 
   /* call this function to initialize the routing table */
-
-  initialize_routing_table(AdjacencyMatrix, n_nodes, dvmrp, NumPartition, NodeMap, trace_level, rip, n_domains, DomainMap); 
+  initialize_routing_table(AdjacencyMatrix, n_nodes, &dvmrp, 1,trace_level, rip, n_domains, DomainMap); 
 
   /* Initialize peer list of BGP nodes*/
   for(i = 0; i < n_nodes; i++){
@@ -893,7 +864,7 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
 
   /* wait for the created entities to get ready for simulation */
   NumModule = 4;
-  for( i=0; i< NumPartition * NumModule + n_nodes-rout+n_domains; i++ ) 
+  for( i=0; i< NumModule + n_nodes-rout+n_domains; i++ ) 
       {
 	  receive(ready r1);
       }	
@@ -903,13 +874,10 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
   printf("Starting simulation");
 
   /* start simulation */
-  for( i = 0; i < NumPartition; i++ )
-      { 
-	  send start_sim{} to channel[i];
-	  send start_sim{} to dvmrp[i];
-	  send start_sim{} to tcp[i];
-	  send start_sim{} to ralloc[i];
-      }	
+  send start_sim{} to channel;
+  send start_sim{} to dvmrp;
+  send start_sim{} to tcp;
+  send start_sim{} to ralloc;
   for (i = 0; i < n_domains; i++)
       {
 	  send start_sim{} to rip[i];
@@ -955,7 +923,7 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
     clocktype internal_steps;
     long time_now=0;
     internal_steps = (clocktype)(steps * TU_SEC);
-    printf("\nSteps %d\n ",steps);
+    printf("\nSteps %d\n",steps);
     send Upcall{
            TIME, -1, self, 0, 0, 0, simclock()
     } to self after GUI_TIMER_INTERVAL;
@@ -996,7 +964,6 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
 		      {
 			  printf("Waiting.......");
 			  read_data(sock, (char *)&rep, sizeof(Request)); /* supposedly next request for Nsteps*/
-			  printf("rep type is %d\n",rep.type);
 			  if (rep.type == QUIT) 
 			      {
 				  printf("Driver received termination request\n");
@@ -1015,13 +982,10 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
 				
 				  receive (ready rd) 
 				    {
-					for(k = 0; k < NumPartition; k++) 
-					    {
-						send Terminate{} to channel[k];
-						send Terminate{} to tcp[k];
-						send Terminate{} to dvmrp[k];
-						send Terminate{} to ralloc[k];
-					    }
+					send Terminate{} to channel;
+					send Terminate{} to tcp;
+					send Terminate{} to dvmrp;
+					send Terminate{} to ralloc;
 				    }
 	
 				  for(k = 0; k < n_domains; k++) 

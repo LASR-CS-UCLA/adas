@@ -6,9 +6,9 @@
 int numUDPacketsSent=0;
 FILE* out;
 
-int send_datapacket(FILE *out,  sockaddr_in src, ename channel, traffic_char *schar, unsigned short *seed, int trace_level, ename stat) 
+int send_datapacket(FILE *out,  sockaddr_in src, ename channel, traffic_char *schar, unsigned short *seed, int trace_level, ename stat,int bad) 
 {
-    message packet_to_channel datapacket;
+    message packet_to_channel datapacket, badpacket;
     struct ip ipheader;
     struct udphdr udpheader;
     clocktype time;
@@ -125,6 +125,57 @@ int send_datapacket(FILE *out,  sockaddr_in src, ename channel, traffic_char *sc
 	    break;
 	} /* switch(sender_type) */
 
+    if (bad) 
+	{
+	    /* Fill the IP header */
+		
+	    numUDPacketsSent++;
+	    ipheader.seqnum = numUDPacketsSent;
+	    ipheader.ip_dst = schar->cur_rec.sin_addr;
+	 
+	    ipheader.ip_src = 1;
+	    //printf("%d Sending bad packet %d\n",src.sin_addr,ipheader.seqnum); 
+
+	    ipheader.ip_p  = IPPROTO_UDP;
+	    ipheader.ip_ttl =  TTL_MAX;
+	    ipheader.ip_v = IPVERSION;
+	    ipheader.ip_hl = sizeof(struct ip)/4;
+	    ipheader.ip_len = schar->packet_size + sizeof(struct udphdr) + sizeof(struct ip);
+	    
+	    if(schar->sender_traffic == EF) 
+		ipheader.ip_tos = DS_EF << 2;
+	    else
+		ipheader.ip_tos = DS_BE << 2;
+
+	    /* Fill the UDP header */
+	    
+	    udpheader.uh_sport = src.sin_port;
+	    udpheader.uh_dport = schar->cur_rec.sin_port;
+	    udpheader.uh_ulen = schar->packet_size + sizeof(struct udphdr);
+	    udpheader.uh_sum = 0;
+	    
+	    /* Put the timestamp */
+
+	    time = simclock();
+	    
+	    if (first || schar->id[schar->cur_rec_index] == 1)
+		first_packet = 1;
+
+	    memcpy(badpacket.payload, (char *)&udpheader, sizeof(struct udphdr));
+	    memcpy(&badpacket.payload[sizeof(struct udphdr)], (char *)&schar->id[schar->cur_rec_index], sizeof(int));
+	    memcpy(&badpacket.payload[(sizeof(struct udphdr)+sizeof(int))], (char *)&first_packet, sizeof(int));
+	    memcpy(&badpacket.payload[(sizeof(struct udphdr)+2*sizeof(int))], (char *)&time, sizeof(clocktype));
+	    memcpy(&badpacket.ip_header, (char *)&ipheader, sizeof(struct ip));
+		
+	    badpacket.my_id = src.sin_addr;
+	    badpacket.force = 0;
+	    badpacket.size = MAX_PKT;
+	    
+	    /* send packet */
+	    send badpacket to channel;
+	    /* Increase the id to current destination */
+	    schar->id[schar->cur_rec_index]++;
+	} /* if(bad) */
     if (send_packet) 
 	{
 	    /* Fill the IP header */
@@ -132,9 +183,10 @@ int send_datapacket(FILE *out,  sockaddr_in src, ename channel, traffic_char *sc
 	    numUDPacketsSent++;
 	    ipheader.seqnum = numUDPacketsSent;
 	    ipheader.ip_dst = schar->cur_rec.sin_addr;
-	    
+	 
 	    ipheader.ip_src = src.sin_addr;
-		
+	    //printf("%d Sending good packet %d\n",src.sin_addr,ipheader.seqnum); 
+
 	    ipheader.ip_p  = IPPROTO_UDP;
 	    ipheader.ip_ttl =  TTL_MAX;
 	    ipheader.ip_v = IPVERSION;
@@ -172,6 +224,7 @@ int send_datapacket(FILE *out,  sockaddr_in src, ename channel, traffic_char *sc
 	    
 	    /* send packet */
 	    send datapacket to channel;
+
 	    send report_sent{
 		0,src.sin_addr
 		  } to stat;
@@ -191,7 +244,7 @@ int send_datapacket(FILE *out,  sockaddr_in src, ename channel, traffic_char *sc
  */
 
 entity RSVP_Sender(ename driver, sockaddr_in dest[MAX_REC_NUM], int rec_num,sockaddr_in src, double tspec_parms[NUM_OF_TPARMS], 
-	int sender_type, int sender_traffic, int trace_level, int start, int stop, ename stat, int bad_traffic) stacksize (10000)
+	int sender_type, int sender_traffic, int trace_level, int start, int stop, ename stat, int bad_traffic, int bad_mean) stacksize (10000)
 {
     message packet_to_channel request;
     message packet_from_channel response;
@@ -213,10 +266,13 @@ entity RSVP_Sender(ename driver, sockaddr_in dest[MAX_REC_NUM], int rec_num,sock
     char fname[64];
     char node_id[10];
     char user_id[20];
-    
+    int next_time;
+    float increment;
+    double nic,lognic,prodnic;
     sprintf(node_id, ".%d", src.sin_addr);
 
     dseed[0]= dseed[1]= dseed[2]= src.sin_addr +10; /* since addr could be 0 */
+    next_time=10*TU_SEC;
     delay = expo(SENDER_DELAY, dseed);
     
     /* Fill the traffic characteristics */
@@ -384,8 +440,20 @@ entity RSVP_Sender(ename driver, sockaddr_in dest[MAX_REC_NUM], int rec_num,sock
 				   printf(" Changing destination ");
 				   dest[0].sin_addr = sender_char.next_dest;
 				   on = 0;
-			       }
-			   suc = send_datapacket(out, src, channel, &sender_char, dseed, trace_level, stat);
+  				}
+			   suc = send_datapacket(out, src, channel, &sender_char, dseed, trace_level, stat,0);				
+			   if (bad_traffic && timenow>=next_time)
+			   {
+				suc = send_datapacket(out, src, channel, &sender_char, dseed, trace_level, stat,1);
+			 	increment=(float)rand()/INT_MAX;
+				nic=(-1.0*bad_mean);
+				lognic=log(1-increment);
+				prodnic=nic*lognic;
+				if (prodnic*TU_SEC<1) 
+					prodnic=1;
+    				next_time=timenow+(int)(prodnic*TU_SEC);
+				//printf("Next time %d myid %d\n",next_time,src.sin_addr);
+			   }
 //#ifdef GUI_UPCALL
 			   //send Upcall {DATA, SENDER, self, src.sin_addr, src.sin_addr, src.sin_addr, simclock()} to driver;
 //#endif

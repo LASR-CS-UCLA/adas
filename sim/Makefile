@@ -598,7 +598,7 @@ ParsecSimulation.o: ./include/Common.h ./include/Util.h /usr/include/assert.h
 ./incoming/ia.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/float.h
 ./incoming/ia.o: ./incoming/ia.h ./rip/ripvars.h ./include/API.h
 ./incoming/ia.o: ./include/ip.h ./include/Common.h incoming/iavars.h
-./incoming/ia.o: ./include/messages.h /usr/include/limits.h
+./incoming/ia.o: ./include/stat.h ./include/messages.h /usr/include/limits.h
 ./incoming/ia.o: /usr/include/bits/posix1_lim.h /usr/include/bits/local_lim.h
 ./incoming/ia.o: /usr/include/linux/limits.h /usr/include/bits/posix2_lim.h
 ./include/API.o: /usr/include/sys/types.h /usr/include/features.h

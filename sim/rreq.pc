@@ -1,6 +1,7 @@
 #include "rreq.h"
 
-entity Ralloc(ename creator, int idnum, int trace_level,int meas_type, ename stat) stacksize (100000) 
+entity Ralloc(ename creator, int idnum, int trace_level,int meas_type,
+ename stat) stacksize (10000000) 
 {
     int ready=0;
     int ready2 = 0;

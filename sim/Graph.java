@@ -73,7 +73,6 @@ TextListener, WindowListener, ComponentListener
 		for(int i=0;i<debugArgs.length;i++)
 			System.out.println(debugArgs[i]);
 		if(debugArgs.length == 3) {
-			System.out.println("Batch mode");
 			batch = true;
 			
 			System.out.println("Running in batch mode");
@@ -955,10 +954,9 @@ TextListener, WindowListener, ComponentListener
 								//System.out.println("Unknown UDP sender type!");
 						}
 					}
-					my_panel.addSender("Sender "+i, num_of_recs,
-														 Integer.parseInt(input.readLine()), // x
-														 Integer.parseInt(input.readLine()), // y	
-														 s, sender_type, sender_traffic, -1, -1);
+					my_panel.addSender("Sender "+i, num_of_recs, Integer.parseInt(input.readLine()), // x
+						Integer.parseInt(input.readLine()), // y	
+						s, sender_type, sender_traffic, -1, -1, domainnum);
 					for (k = 0; k < Sender.PARAMS; k++) {
 						((Sender)my_panel.nodes[i]).params[k] = ts[k];
 					}
@@ -1009,9 +1007,8 @@ TextListener, WindowListener, ComponentListener
 								AddReceiver(domainnum,(int)my_panel.mcast[groupindex].addr, filt);
 						//System.out.println("Adding UDP Receiver: " + r);
 					}
-					my_panel.addReceiver("Receiver "+i,
-															 Integer.parseInt(input.readLine()),
-															 Integer.parseInt(input.readLine()),r);
+					my_panel.addReceiver("Receiver "+i, Integer.parseInt(input.readLine()),
+						 Integer.parseInt(input.readLine()),r,domainnum);
 
 					((Receiver)my_panel.nodes[i]).groupindex = groupindex;
 					((Receiver)my_panel.nodes[i]).filter = filt;
@@ -1454,9 +1451,8 @@ TextListener, WindowListener, ComponentListener
 			//System.out.println("TCP Sender, data:" + data + " sleep: "+sleep + " start: " + start);
 			s = my_panel.simulation.AddTCPSender(domain, recs, 0, num_of_recs, sender_type, sender_traffic,
 				data, sleep, start);
-			my_panel.addTCPSender("Sender "+cur_node, num_of_recs,
-														x_pos, y_pos, s, sender_type, sender_traffic,
-														data, sleep, start);
+			my_panel.addTCPSender("Sender "+cur_node, num_of_recs,x_pos, y_pos, s, sender_type, sender_traffic,
+										data, sleep, start, domain);
 			switch(sender_type) {
 				case Sender.TCP_TELNET:
 					//System.out.println("Telnet sender: " + s);
@@ -1468,9 +1464,7 @@ TextListener, WindowListener, ComponentListener
 		} else if(trans_type.equals("udp")) {
 			// UDP Sender
 			s = my_panel.simulation.AddSender(domain, recs, ts, num_of_recs, sender_type, sender_traffic, start, sleep);
-			my_panel.addSender("Sender "+cur_node, num_of_recs,
-												 x_pos, y_pos, s, sender_type, sender_traffic, start,
-												 sleep);
+			my_panel.addSender("Sender "+cur_node, num_of_recs, x_pos, y_pos, s, sender_type, sender_traffic, start, sleep, domain);
 			switch(sender_type) {
 				case Sender.EXPO:
 					//System.out.println("Exponential sender: " + s);
@@ -1656,8 +1650,7 @@ TextListener, WindowListener, ComponentListener
 					//System.out.println("Adding UDP Receiver: " + r);
 			}
 		  
-			my_panel.addReceiver("Receiver "+cur_node,
-													 x_pos, y_pos,r);
+			my_panel.addReceiver("Receiver "+cur_node, x_pos, y_pos,r, domain);
 
 				((Receiver)my_panel.nodes[cur_node]).groupindex = index;
 				((Receiver)my_panel.nodes[cur_node]).filter = filt;

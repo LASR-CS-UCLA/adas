@@ -4,7 +4,6 @@ import java.awt.*;
 
 class ParsecSimulation {
   static int COLORCOUNTER = 0;
-  boolean batch = false;
  static boolean isbatch = false;
   final public static int IROUTER=0, BROUTER=1;
   
@@ -29,7 +28,6 @@ class ParsecSimulation {
 			isbatch=true;
 		//simData = new SimulationData(MAXHOSTS, NUM_GROUPS);
 		NativeInitialize(serverPort, debugArgs);
-		System.out.println("Batch after "+isbatch);
   }
 
 	public int simulAddTracer(int node, int src, int dst, int proto) {
@@ -184,7 +182,6 @@ class ParsecSimulation {
 		int mode = 0;
 		int x;
 		
-		System.out.println("Batch "+isbatch);
 		if (isbatch == false)
 			graph.time.setText(""+time_now);
 		

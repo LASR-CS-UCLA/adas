@@ -193,9 +193,8 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
     return -1;
   }	
 
-  int addSender(String lbl, int recnum, int id, int stype, int straffic,
-								int start, int stop) {
-		Node n = new Sender(id, cur_domain);
+  int addSender(String lbl, int recnum, int id, int stype, int straffic, int start, int stop, int domain) {
+		Node n = new Sender(id, domain);
 		n.x = (int)(Math.random()*50)+425;
 		n.y = (int)(Math.random()*50)+325;
 		n.lbl = lbl;    // why not in constructor
@@ -203,16 +202,15 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 		n.sender_traffic = straffic;
 		n.num_of_receivers = recnum;
 		n.start = start;
-		n.domain_num = cur_domain;
+		n.domain_num = domain;
 		nodes[nnodes] = n;
 		parent_graph.repaint();
     		changed=true;
 		return nnodes++;
   }
 
-  int addSender(String lbl, int recnum, int x, int y, int id, int stype,
-								int straffic, int start, int stop) {
-		Node n = new Sender(id, cur_domain);
+  int addSender(String lbl, int recnum, int x, int y, int id, int stype, int straffic, int start, int stop, int domain) {
+		Node n = new Sender(id, domain);
 		n.x = x;
 		n.y = y;
 		n.lbl = lbl;
@@ -221,14 +219,14 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 		n.num_of_receivers = recnum;
 		n.start = start;
 		n.sleep = stop;
+		n.domain_num = domain;
 		nodes[nnodes] = n;
     		changed=true;
 		return nnodes++;
   }
 
-  int addTCPSender(String lbl, int recnum, int id, int stype, int straffic,
-									 int data, int sleep, int start) {
-		Node n = new Sender(id, cur_domain);
+  int addTCPSender(String lbl, int recnum, int id, int stype, int straffic, int data, int sleep, int start, int domain) {
+		Node n = new Sender(id, domain);
 		n.x = (int)(Math.random()*50)+425;
 		n.y = (int)(Math.random()*50)+325;
 		n.lbl = lbl;    // why not in constructor
@@ -238,14 +236,14 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 		n.data = data;
 		n.sleep = sleep;
 		n.start = start;
+		n.domain_num = domain;
 		nodes[nnodes] = n;
     		changed=true;
 		return nnodes++;
   }	
 
-  int addTCPSender(String lbl, int recnum, int x, int y, int id, int stype,
-				   int straffic, int data, int sleep, int start) {
-		Node n = new Sender(id, cur_domain);
+  int addTCPSender(String lbl, int recnum, int x, int y, int id, int stype, int straffic, int data, int sleep, int start, int domain) {
+		Node n = new Sender(id, domain);
 		n.x = x;
 		n.y = y;
 		n.lbl = lbl;
@@ -255,7 +253,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 		n.data = data;
 		n.sleep = sleep;
 		n.start = start;
-    		n.domain_num=cur_domain;
+    		n.domain_num=domain;
 		nodes[nnodes] = n;
     		changed=true;
 		return nnodes++;
@@ -263,23 +261,23 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 
 	
 
-  int addReceiver(String lbl, int id) {
-    Node n = new Receiver(id, cur_domain);
+  int addReceiver(String lbl, int id, int domain) {
+    Node n = new Receiver(id, domain);
     n.x = (int)(Math.random()*50)+425;
     n.y = (int)(Math.random()*50)+325;
     n.lbl = lbl;    // why not in constructor
-    n.domain_num=cur_domain;
+    n.domain_num=domain;
     nodes[nnodes] = n;
     changed=true;
     return nnodes++;
   }
 
-  int addReceiver(String lbl, int x, int y, int id) {
-    Node n = new Receiver(id, cur_domain);
+  int addReceiver(String lbl, int x, int y, int id, int domain) {
+    Node n = new Receiver(id, domain);
     n.x = x;
     n.y = y;
     n.lbl = lbl;
-    n.domain_num=cur_domain;
+    n.domain_num=domain;
     nodes[nnodes] = n;
     changed=true;
     return nnodes++;
@@ -1114,7 +1112,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 					int s = simulation.AddSender(this.cur_domain, m, tmp, num_of_recs, sender_type,
 						sender_traffic, start, stop);
 					addSender("Sender "+itemCount, num_of_recs, x,y,s, sender_type,
-										sender_traffic, start,stop);
+										sender_traffic, start,stop, cur_domain);
 					pick = nodes[findNode("Sender "+itemCount)];
 
 					if (m[0] < 0xE0000000) {
@@ -1166,7 +1164,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 					int t =simulation.AddTCPSender(this.cur_domain, destinations,srate,rec_num,stype,
 						straffic, data, sleep, start);
 					addTCPSender("Sender "+itemCount, rec_num, x, y, t, stype,
-											 straffic, data, sleep, start);
+											 straffic, data, sleep, start, cur_domain);
 					pick = nodes[findNode("Sender "+itemCount)];
 
 					for(k = 0; k < rec_num; k++)
@@ -1207,10 +1205,9 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 					int answer = r.getAddr(b);
 
 					if (answer == -1)
-						addReceiver("Receiver "+itemCount, x, y, simulation.AddReceiver(this.cur_domain,-1, b[0]));
+						addReceiver("Receiver "+itemCount, x, y, simulation.AddReceiver(this.cur_domain,-1, b[0]), cur_domain);
 					else
-						addReceiver("Receiver "+itemCount, x, y,
-							simulation.AddReceiver(this.cur_domain,(int)mcast[answer].addr,b[0]));
+						addReceiver("Receiver "+itemCount, x, y, simulation.AddReceiver(this.cur_domain,(int)mcast[answer].addr,b[0]), cur_domain);
 					pick = nodes[findNode("Receiver "+itemCount)];
 		
 					if (answer != -1)
@@ -1223,8 +1220,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 					changed=true;
 					break;
 				case GraphPanel.ADD_TCP_RECEIVER:
-					addReceiver("Receiver "+itemCount, x, y,
-											simulation.AddTCPReceiver(this.cur_domain));
+					addReceiver("Receiver "+itemCount, x, y, simulation.AddTCPReceiver(this.cur_domain), cur_domain);
 					//System.out.println("Back in GraphPanel");
 					pick = nodes[findNode("Receiver "+itemCount)];
 					((Receiver)pick).groupindex = -1;
