@@ -362,7 +362,8 @@ creator, FILE* chantrace)
     double bits, bytes;
     int same_domain;
     int RoutingType = 1;
-    int cur_domain = -1;  
+    int cur_domain = -1;
+    int domain_type;  
 
     clid = 0;
 	
@@ -544,6 +545,13 @@ creator, FILE* chantrace)
         cur_domain = udr.domain_id;
     }
 
+    send domain_type_query{
+	cur_domain, self} to ip_infop->BGPlayer;
+
+    receive (domain_type_reply dtr){
+	domain_type = dtr.domain_type;
+    }
+
     /* Unicast packet */
         
     if (McastAddress(destination) == FALSE)
@@ -551,7 +559,7 @@ creator, FILE* chantrace)
 
          if(ip_infop->nodes[index].ntype!=ROUTER_BORDER){ /*RIP*/
             /* send RIP routing query */
-	    if((cur_domain==0)&&(RoutingType==2)) /* the transit domain, need some special handling */
+	    if((domain_type==1)&&(RoutingType==2)) /* the transit domain, need some special handling */
 	    {
 		send unicast_route_query{
 		  my_id, destination, self
