@@ -674,8 +674,10 @@ class GraphPanel extends Canvas implements Runnable {
 				offgraphics.setColor(new Color(170,170,170));
 			else
 				offgraphics.setColor(e.edge_color);
-			
-      offgraphics.drawLine(x1, y1, x2, y2);
+      if (e.is_visible)		
+      	offgraphics.drawLine(x1, y1, x2, y2);
+      else
+	offgraphics.drawString("X",midpoint_x, midpoint_y);
       int x_pos=e.pos*midpoint_x;
       int y_pos=e.pos*midpoint_y;
 

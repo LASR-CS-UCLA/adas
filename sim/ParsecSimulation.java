@@ -212,7 +212,7 @@ class ParsecSimulation {
                 	panel.edges[x].srcnode = srcnode;
 		}
 		else
-			panel.edges[x].edge_color = Color.red;
+			panel.edges[x].is_visible = false;
 		}
 		panel.update();	
   } // UpdateColors()	

@@ -17,7 +17,7 @@ class Edge {
 	int min_thres, max_thres; /* for RED links */
 	int quesize, pquesize;
 	int srcnode;
-  
+	boolean is_visible = true;  
 	final static Color default_color = Color.black;
 	double len;
 	Color edge_color = Color.black; 
