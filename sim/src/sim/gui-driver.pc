@@ -295,7 +295,7 @@ int from_table_policy, int bad_traffic, int bad_mean)
       else
 	Nodes[n_nodes].type = ROUTER_BORDER;
       Nodes[n_nodes].domain = req.domain;
-      Nodes[n_nodes].domaintype = req.domaintype;
+      Nodes[n_nodes].domaintype = req.domaintype+1;
       if ((req.domain+1) > n_domains) // since domains # start from zero
 	n_domains++;
 

@@ -74,7 +74,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
   static int ndomains = 0;
   int next_domain_num = 1;
   int cur_domain = 0;
-  int cur_type = 1;
+  int cur_type = 0;
   private double scale = 1.0;// used for Zooming In/Out
   boolean changed = false;
   Mcast mcast[] = new Mcast[MAX_MCAST_GROUPS];
@@ -879,12 +879,12 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
   private void updateInfoMessage(Node pick) {
 	  if (pick != null) {
       
-		  String info = new String("");	
+		  String info = new String("IP address ");	
 		  // when I don't do casting tings get screwed up
 		  if (pick.isRouter() || pick.isBRouter())
-			  info += pick.lbl + "/" + pick.externalID;
+			  info += pick.lbl + " number " + pick.externalID;
 		  else if (pick.isSender()) {
-			  info += pick.lbl + "/" + ((Sender)pick).externalID;
+			  info += pick.lbl + " number " + ((Sender)pick).externalID;
 			  if (((Sender)pick).dest_addr[0] < 0xE000000) {
 				  info += " DEST (unicast): " + ((Sender)pick).dest_addr[0];
 			  }
@@ -937,7 +937,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 		  }
 		  else {  // it is receiver
 			  if (((Receiver)pick).rec_type == Receiver.UDP) {
-				  info += pick.lbl + "/" + ((Receiver)pick).externalID;
+				  info += pick.lbl + " number " + ((Receiver)pick).externalID;
 				  if (((Receiver)pick).groupindex == -1)
 					  info += " Unicast";
 				  else

@@ -244,9 +244,10 @@ TextListener, WindowListener, ComponentListener
     Label lab=new Label("Sec");
     gridbag.setConstraints(lab,c);
     north.add(lab);
+    north.add(new Label("Cur Domain Type:"));
     domain_type=new Choice();
-    domain_type.add("Stub");
     domain_type.add("Transit");
+    domain_type.add("Stub");
     domain_type.addItemListener(this);
     north.add(domain_type);
     north.add(new Label("Cur Domain:"));
@@ -254,7 +255,6 @@ TextListener, WindowListener, ComponentListener
     domain_number.setText("-1");
     domain_number.setForeground(Color.blue);
     north.add(domain_number);
-    north.add(new Label("Cur Domain Type:"));
     addWindowListener(this);
     pack(); 			// adjusts to prefered size
 	
@@ -515,8 +515,8 @@ TextListener, WindowListener, ComponentListener
     System.out.println("Item state changed");
     if (evt.getSource() instanceof Choice)
     {
-	my_panel.cur_type = domain_type.getSelectedIndex()+1;
-	domaintype = domain_type.getSelectedIndex()+1; 
+	my_panel.cur_type = domain_type.getSelectedIndex();
+	domaintype = domain_type.getSelectedIndex(); 
     }
     else
     if (evt.getSource() instanceof CheckboxMenuItem) {
@@ -1028,6 +1028,7 @@ TextListener, WindowListener, ComponentListener
 			nodomains = (new Integer(domain_string)).intValue();
 			
                 	my_panel.ndomains = nodomains;
+    			domain_number.setText("" + (nodomains-1));
                                 
           		my_panel.cur_domain = my_panel.ndomains-1;
           		my_panel.next_domain_num = my_panel.cur_domain + 1;
@@ -1270,9 +1271,9 @@ TextListener, WindowListener, ComponentListener
 			spos = command_args.indexOf(",");
 			domain_type = command_args.substring(0, spos);
 			if(domain_type.startsWith("T")||domain_type.startsWith("t"))
-			    domaintype = 1;
+			    domaintype = 0;
 			else
-			    domaintype = 2;
+			    domaintype = 1;
 			rest = command_args.substring(spos+1);
 
 			spos = rest.indexOf(",");
@@ -1306,9 +1307,9 @@ TextListener, WindowListener, ComponentListener
 			spos = command_args.indexOf(",");
 			domain_type = command_args.substring(0, spos);
 			if(domain_type.startsWith("T")||domain_type.startsWith("t"))
-			    domaintype = 1;
+			    domaintype = 0;
 			else
-			    domaintype = 2;
+			    domaintype = 1;
 			rest = command_args.substring(spos+1);
 
 			spos = rest.indexOf(",");
