@@ -626,13 +626,16 @@ creator)
                         best = ur;
                    else if(ur.cost<best.cost)
                          best = ur;
+			else if((ur.cost==best.cost)&&(ur.nexthop<best.nexthop))
+				best = ur;
                  }
                 }
-
+		if(br.num_brouter==0) best.cost = 16;		
  		ip_infop->nodes[index].route_cache = best;
                 ip_infop->nodes[index].cache_misses++;
                 nexthop = best.nexthop;
                 erouter = best.egress_router;
+		
             }
            }
           }   /* DONE */

@@ -25,7 +25,7 @@ void Print(struct Stat_entry_t st)
     printf("Dropped: %d\n",st.dropped);
     printf("TTLDropped: %d\n",st.ttldropped);
     printf("Spam: %d\n",st.spam);
-		printf("Queued: %d\n", st.queued);
+		//	printf("Queued: %d\n", st.queued);
     printf("\n");
 }	
 
@@ -151,7 +151,7 @@ entity Statistics(ename driver)
 			  }
 		  printf("\n** BBs: \n");
 		  for(i=0;i<node_count;i++)
-		      if(nodes[i].node_type==BB)
+		   if(nodes[i].node_type==BB)
 			  Print(Node_stat[i]);
 		  printf("\n*************** TOTAL STATISTICS *******************\n"); 
 		  for(i=0;i<node_count;i++)
@@ -159,14 +159,15 @@ entity Statistics(ename driver)
 			  packetsDropped+=Node_stat[i].dropped;
 			  packetsTTLDropped+=Node_stat[i].ttldropped;
 			  packetsSpamDropped+=Node_stat[i].spam;
-				packetsQueued+=Node_stat[i].queued;
+				if((nodes[i].node_type==ROUTER)||(nodes[i].node_type==ROUTER_BORDER))
+					packetsQueued+=Node_stat[i].queued;
 		      }		
 		  printf("Total sent: %d\n",packetsSent);
 		  printf("Total received: %d\n",packetsReceived);
 		  printf("Total dropped: %d\n",packetsDropped);
 		  printf("Total TTL dropped: %d\n",packetsTTLDropped);
 		  printf("Total spam dropped: %d\n",packetsSpamDropped);
-			printf("Total Queued: %d\n", packetsQueued);
+			//			printf("Total Queued: %d\n", packetsQueued);
 		  printf("\n*************** END STATISTICS *******************\n"); 
 
 	      }
