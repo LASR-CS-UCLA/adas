@@ -1,4 +1,3 @@
-
 import java.util.*;
 import java.awt.*;
 import java.awt.event.*;
@@ -205,6 +204,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 		n.start = start;
 		nodes[nnodes] = n;
 		parent_graph.repaint();
+    		changed=true;
 		return nnodes++;
   }
 
@@ -220,6 +220,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 		n.start = start;
 		n.sleep = stop;
 		nodes[nnodes] = n;
+    		changed=true;
 		return nnodes++;
   }
 
@@ -236,6 +237,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 		n.sleep = sleep;
 		n.start = start;
 		nodes[nnodes] = n;
+    		changed=true;
 		return nnodes++;
   }	
 
@@ -252,6 +254,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 		n.sleep = sleep;
 		n.start = start;
 		nodes[nnodes] = n;
+    		changed=true;
 		return nnodes++;
   }
 
@@ -263,6 +266,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
     n.y = (int)(Math.random()*50)+325;
     n.lbl = lbl;    // why not in constructor
     nodes[nnodes] = n;
+    changed=true;
     return nnodes++;
   }
 
@@ -272,6 +276,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
     n.y = y;
     n.lbl = lbl;
     nodes[nnodes] = n;
+    changed=true;
     return nnodes++;
   }
 
@@ -281,6 +286,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
     n.y = (int)(Math.random()*50)+325;
     n.lbl = lbl;
     nodes[nnodes] = n;
+    changed=true;
     return nnodes++;
   }
 
@@ -290,6 +296,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
     n.y = y;
     n.lbl = lbl;
     nodes[nnodes] = n;
+    changed=true;
     return nnodes++;
   }
 
@@ -299,6 +306,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 		n.y = (int)(Math.random()*50)+325;
 		n.lbl = lbl;
 		nodes[nnodes] = n;
+    		changed=true;
 		return nnodes++;
   }
 
@@ -308,6 +316,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 	  n.y = y;
 	  n.lbl = lbl;
 	  nodes[nnodes] = n;
+    	  changed=true;
 	  return nnodes++;
   }
 
@@ -315,6 +324,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 		Tracer t = new Tracer(node, src, dst, proto);
 		tracers[ntracers] = t;
 		ntracers++;
+    		changed=true;
 		return(simulation.simulAddTracer(node, src, dst, proto));
 	}
   
@@ -396,6 +406,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 				((Receiver)nodes[e.to]).homeagent = e.from;
 			}		
     }
+    changed=true;
   } 
   
   void renameEdge(int oldE, int newE) {
@@ -459,7 +470,6 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 
   public void run() {
     while (true) {
-
         if (simulate)  {
          	simulation.readTimeUpdate();
 		repaint();
@@ -825,13 +835,16 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 	    	offgraphics.setColor(Color.red);
 		for(int j=0;j<nodes[i].num_of_receivers;j++)
 		{
-		int k=((Sender)nodes[i]).dest_addr[j];	
+		int k=((Sender)nodes[i]).dest_addr[j];
+		if (k<nnodes)	
+		{
 		int x1 = (int)(nodes[i].x * scale);
 		int y1 = (int)(nodes[i].y * scale);
 		int x2 = (int)(nodes[k].x * scale);
 		int y2 = (int)(nodes[k].y * scale);
 
 		offgraphics.drawLine(x1, y1, x2, y2);
+		}
 		}
 	}
     }
@@ -961,7 +974,6 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 			}
 		}
 
-		if(pick!=null)
 
 		if(createType == CHANGE_NODE_CHAR) {
 			if (pick !=null) {
@@ -1066,7 +1078,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
     } else {
       switch (createType) {
 				case GraphPanel.ADD_SENDER:
-				
+				        System.out.println("Add Sender was called");
 					double tmp[] = new double[Sender.PARAMS];
 					int m[] = new int[Sender.NUM_OF_RECS];
 					int sender_type;
@@ -1082,25 +1094,15 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 					sender_traffic = p.getStraffic();
 					num_of_recs = p.getRecnum();
 					start = p.getStartTime();
+					if (start<0) start=0;
 					stop = p.getStopTime();
 			
-					//System.out.println("Sender Type: " + sender_type);
-					//System.out.println("Sendet Traffic: " + sender_traffic);
-					//System.out.println("Num of Recs: " + num_of_recs);
-
-					//for(int i =0; i < num_of_recs; i++)
-					//	System.out.println("Destination["+i+"]: " + m[i]);
-							   
-		
-					//for (int i = 0; i < tmp.length; i++)
-					//	System.out.println(i + "=" + tmp[i]);
 
 					int s = simulation.AddSender(this.cur_domain, m, tmp, num_of_recs, sender_type,
 						sender_traffic, start, stop);
 					addSender("Sender "+itemCount, num_of_recs, x,y,s, sender_type,
 										sender_traffic, start,stop);
 					pick = nodes[findNode("Sender "+itemCount)];
-					//System.out.println(""+ (m[0] < 0xE0000000));
 
 					if (m[0] < 0xE0000000) {
 						// Unicast Sender 
@@ -1124,6 +1126,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 
 					((Sender)pick).sender_type = sender_type;
 					itemCount++;
+					changed=true;
 					break;
 				case GraphPanel.ADD_TCP_SENDER:
 					int straffic;
@@ -1159,6 +1162,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 			
 					((Sender)pick).sender_type = stype;
 					itemCount++;
+					changed=true;
 					break;
 				case GraphPanel.ADD_ROUTER:
 					addRouter("Router "+itemCount, x, y,
@@ -1173,12 +1177,14 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 										this.cur_domain, BROUTER);
 					pick =nodes[findNode("Router "+itemCount)];
 					itemCount++;
+					changed=true;
 					break;
 				case GraphPanel.ADD_BB:
 					addBB("BB "+itemCount, x, y, simulation.AddBB(this.cur_domain),
 								this.cur_domain);
 					pick =nodes[findNode("BB "+itemCount)];
 					itemCount++;
+					changed=true;
 					break;
 				case GraphPanel.ADD_RECEIVER:
 					ReceiverInteraction r =
@@ -1200,6 +1206,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 					((Receiver)pick).filter = b[0];
 					((Receiver)pick).rec_type = Receiver.UDP;
 					itemCount++;
+					changed=true;
 					break;
 				case GraphPanel.ADD_TCP_RECEIVER:
 					addReceiver("Receiver "+itemCount, x, y,
@@ -1210,6 +1217,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 					((Receiver)pick).filter = false;
 					((Receiver)pick).rec_type = Receiver.TCP;
 					itemCount++;
+					changed=true;
 					break;
 				case GraphPanel.ADD_EDGE:
 					if (pick != null) {
@@ -1217,6 +1225,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 						where = new Point(x, y);
 						line = true;
 					}
+					changed=true;
 					break;
 				case GraphPanel.BIND_PAIRS:
 					line = false;

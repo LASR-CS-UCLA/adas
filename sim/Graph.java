@@ -118,6 +118,7 @@ TextListener, WindowListener, ComponentListener
 
 	my_panel = new GraphPanel(this, port, debugArgs);
 	my_panel.start();
+	my_panel.requestFocus();
 	s=new ScrollPane(ScrollPane.SCROLLBARS_ALWAYS);
         TextArea t=new TextArea();
 	s.add(my_panel);
@@ -386,8 +387,10 @@ TextListener, WindowListener, ComponentListener
 				SaveState();
 
 			if (menuItemName.equals("Add UDP Sender"))
+		        {
+				System.out.println("Adding udp esnder");
 				my_panel.createType = my_panel.ADD_SENDER;
-		
+			}
 			if (menuItemName.equals("Add TCP Sender"))
 				my_panel.createType = my_panel.ADD_TCP_SENDER;
 		
@@ -496,7 +499,7 @@ TextListener, WindowListener, ComponentListener
     }
 
     //my_panel.update(my_panel.getGraphics());
-    //my_panel.repaint(); 
+    my_panel.repaint(); 
   }
 
 
@@ -1133,7 +1136,9 @@ TextListener, WindowListener, ComponentListener
 								 }
 						 } else { // it is a receiver
 							 line = "receiver:";
-				
+							 line+=my_panel.nodes[i].domain_num;
+							 line+=",";
+
 							 if(((Receiver)my_panel.nodes[i]).rec_type == Receiver.TCP)
 								 line += "tcp,";
 							 else
