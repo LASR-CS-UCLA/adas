@@ -43,7 +43,6 @@ entity Ralloc(ename creator, int idnum, int trace_level,int meas_type, ename sta
 	      }
 	} /* while */
 
-    printf("rreq 1");
     while(!ready2) 
 	{
 	    receive(local_entity le1)
@@ -66,7 +65,6 @@ entity Ralloc(ename creator, int idnum, int trace_level,int meas_type, ename sta
 	      }
 	} /* while(!ready2) */
 
-    printf("rreq waiting\n");
     receive(BBentity bbent) 
       {
 	  add_bbs(&alloc_block, bbent.domainnum, bbent.BBent);

@@ -389,8 +389,7 @@ JNIEXPORT jint JNICALL Java_ParsecSimulation_NativeQuitSimulation (JNIEnv *env, 
 
     write_data(s, (char *)&req, sizeof(Request));
     fprintf(stdout, "Send QUIT Request to Driver\n");
-    return;
-/*
+
     while(busy_wait)
 	{
 	    if(ReceiveReply(s, (char *)&req, sizeof(Request)) == -1) 
@@ -403,7 +402,7 @@ JNIEXPORT jint JNICALL Java_ParsecSimulation_NativeQuitSimulation (JNIEnv *env, 
 		    fprintf(stdout, "Got QUIT_ACK\n");
 		}
 	}
-*/
+
 }
 
 /*   

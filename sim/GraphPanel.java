@@ -482,7 +482,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 		{
 			parent_graph.message.setText("Ready");
 			repaint();
-			simulation.QuitSimulation();
+			//simulation.QuitSimulation();
 			break;
 		}
         }

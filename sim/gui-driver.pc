@@ -1000,25 +1000,20 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
 			  if (rep.type == QUIT) 
 			      {
 				  printf("Driver received termination request\n");
-				  //fflush(stdout);
-				  printf("*****************************************************");
+				  fflush(stdout);
 				  for (k = 0; k < n_senders; k++)
 				      send Terminate{} to ParsecSenders[k];
-				  printf("*****************************************************");
 				  for (k = 0; k < n_receivers; k++)
 				      send Terminate{} to ParsecReceivers[k];
-				  printf("*****************************************************");
 				  for (k = 0; k < n_tcp_senders; k++)
 				      send Terminate{} to ParsecTcpSenders[k];
-				  printf("*****************************************************");
 				  for (k = 0; k < n_tcp_receivers; k++)
 				      send Terminate{} to ParsecTcpReceivers[k];
 				  
 				  for(k=0; k < n_bbs; k++)
 				      send Terminate{} to ParsecBBs[k].bb_entity;
-				  printf("*****************************************************");
 				
-					  receive (ready rd) 
+				  receive (ready rd) 
 				    {
 					for(k = 0; k < NumPartition; k++) 
 					    {
@@ -1028,7 +1023,6 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
 						send Terminate{} to ralloc[k];
 					    }
 				    }
-				  printf("-----------------------------------------------------");
 	
 				  for(k = 0; k < n_domains; k++) 
 				      send Terminate{} to rip[k];

@@ -34,7 +34,7 @@ TextListener, WindowListener, ComponentListener
   int domaintype=1;
   static int maxx=0, maxy=0;
   int delay, step;
-  boolean simulate=false, nogui;
+  boolean simulate=false, nogui=true;
   public static int start = 0;
 
   // Reinsert the ScrollPane, but now to show multicast groups.
@@ -53,8 +53,8 @@ TextListener, WindowListener, ComponentListener
 	time;			  	// simulation time message
   static int global_clock = 0;
   int cost = 1;
-	boolean batch = false;
-	int batch_time = 0;
+  boolean batch = false;
+  int batch_time = 0;
 
   GridBagLayout gridbag = new GridBagLayout();
   static EventQueue		queue = null;
@@ -106,8 +106,7 @@ TextListener, WindowListener, ComponentListener
 				System.out.println("Could not open topology file");
 			}
 
-			System.out.println("Running simulation for " + debugArgs[2] +
-												 " secpnds");
+			System.out.println("Running simulation for " + debugArgs[2] + " seconds");
 			int step = Integer.parseInt(debugArgs[2]);
 			
 			my_panel.simulation.SimulateNSteps(0, step, true);
@@ -118,6 +117,9 @@ TextListener, WindowListener, ComponentListener
 			}
 			
 			my_panel.simulation.QuitSimulation();
+			//try{
+			//System.in.read();
+			//} catch (Exception E) {}
 			System.exit(0);
 		} // batch mode
     
@@ -167,7 +169,7 @@ TextListener, WindowListener, ComponentListener
     Checkbox edgeCostCheckbox = new Checkbox("Show link char", false);
     stationaryTopologyCheckbox = new Checkbox("Stationary Topology");
 
-		noGUI = new Checkbox("No GUI participation");
+    noGUI = new Checkbox("GUI participation");
     //Step1 = new Button("Step 1");
     StepN = new Button("Step N");
     step_choice = new TextField("100", 8);
@@ -489,7 +491,8 @@ TextListener, WindowListener, ComponentListener
 		
 				delay = Integer.parseInt(upcall_choice.getText());
 				step = Integer.parseInt(step_choice.getText());
-				nogui = noGUI.getState();
+				if(noGUI.getState())
+					nogui=false;
 
 				Node.on = true;
 
@@ -1875,7 +1878,6 @@ TextListener, WindowListener, ComponentListener
 
 public void windowClosed(WindowEvent e)
 {
- 	//System.out.println("closed");	
 	my_panel.simulation.QuitSimulation();
 	System.exit(0);
 }
