@@ -131,9 +131,6 @@ message_parse(ename driver, message packet_from_channel channel_msg, net_addr my
 
     /* Notify the driver what type of message was received */
 
-    send Upcall{
-	RSVP_MAX_MSGTYPE, RECEIVER, self, myaddr, myaddr, simclock()
-	  } to driver;
     return 0;
 }
  

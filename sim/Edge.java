@@ -42,16 +42,20 @@ class Edge {
 	public static final int PQUESIZE = 20;
 
 	int from, to;
+	int fromnode, tonode;
 	int type;
 	long delay, bw;
 	int min_thres, max_thres; /* for RED links */
 	int quesize, pquesize;
+	int srcnode;
   
 	final static Color default_color = Color.black;
 	double len;
 	Color edge_color = Color.black; 
 	Color from_color = Color.gray;
-	Color to_color=  Color.gray;
+	Color to_color =  Color.gray;
+	boolean has_packet = false;
+	int pos = 1;
 	boolean has_color = false;  // variable to show if edge should be treated
 			   // differently as far as coloring is concerned
 

@@ -304,8 +304,6 @@ entity RSVP_Sender(ename driver, sockaddr_in dest[MAX_REC_NUM], int rec_num,sock
 	{
 	    request = make_Path(sender_char.cur_rec, src, 1, tspec_parms);
 	    
-	    //send Upcall {RSVP_PATH, SENDER, self, src.sin_addr,src.sin_addr, simclock()} to driver;
-	    
 	    /* Trigger the first refresh */
 	    send ref_timer {} to self after RAPI_DEF_TIMEOUT;
 	} /* if(rsvp_on) */
@@ -361,9 +359,6 @@ entity RSVP_Sender(ename driver, sockaddr_in dest[MAX_REC_NUM], int rec_num,sock
 		   inc_packet.pkt_flags = 0;
 		   inc_packet.pkt_ttl = ip_header->ip_ttl;
 		   
-		   //send Upcall{
-		     //  RSVP_MAX_MSGTYPE, SENDER, self, src.sin_addr, src.sin_addr, simclock()
-		//	 } to driver;
 	       } 
 	     or receive (Terminate tt) 
 	       {
@@ -401,7 +396,7 @@ entity RSVP_Sender(ename driver, sockaddr_in dest[MAX_REC_NUM], int rec_num,sock
 			       }
 			   suc = send_datapacket(out, src, channel, &sender_char, dseed, trace_level, stat);
 //#ifdef GUI_UPCALL
-			   send Upcall {DATA, SENDER, self, src.sin_addr, src.sin_addr, simclock()} to driver;
+			   //send Upcall {DATA, SENDER, self, src.sin_addr, src.sin_addr, src.sin_addr, simclock()} to driver;
 //#endif
 		       }
 	       }/* receive, data_timer */

@@ -30,6 +30,7 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
   MenuBar my_menubar;
   Button ZoomIn, ZoomOut;
   GraphPanel my_panel;
+  static int maxx=0, maxy=0;
 
   public static int start = 0;
 
@@ -694,7 +695,6 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
 		
 	private void LoadTopology_V2(String filename) {
 
-		System.out.println("--------------------------V2----------");
 		int x_pos, y_pos, domainnum, s;
 		InputStreamReader y;
 		BufferedReader input;
@@ -779,6 +779,7 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
 		catch (java.io.IOException e) {
 			System.out.println("FILE I/O Error");
 		}
+		my_panel.setSize(maxx, maxy);
 		my_panel.repaint();
 		System.out.println("Repaint called");
   } // LoadTopology_V2()
@@ -1404,7 +1405,9 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
 		System.out.println("x is "+x_poss + " y is "+ y_poss); 	
 		x_pos = (new Integer(x_poss)).intValue();
 		y_pos = (new Integer(y_poss)).intValue();
-		
+		if (x_pos>maxx) maxx=x_pos;
+			System.out.println("X "+x_pos+" maxx "+maxx);
+		if (y_pos>maxy) maxy=y_pos;		
 		if(trans_type.equals("tcp")) {
 			// This is a TCP sender
 			System.out.println("Loading TCP Sender");
@@ -1482,6 +1485,8 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
 			rest = rest.substring(spos+1);
 			
 			y_pos = (new Integer(rest)).intValue();
+			if (x_pos>maxx) maxx=x_pos;
+			if (y_pos>maxy) maxy=y_pos;
 
 			my_panel.addRouter("Router "+cur_node, x_pos, y_pos,
 												 my_panel.simulation.
@@ -1508,6 +1513,8 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
 			rest = rest.substring(spos+1);
 			
 			y_pos = (new Integer(rest)).intValue();
+			if (x_pos>maxx) maxx=x_pos;
+			if (y_pos>maxy) maxy=y_pos;
 
 			my_panel.addRouter("Router "+cur_node, x_pos, y_pos,
 												 my_panel.simulation.
@@ -1534,6 +1541,8 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
 			rest = rest.substring(spos+1);
 			
 			y_pos = (new Integer(rest)).intValue();
+			if (x_pos>maxx) maxx=x_pos;
+			if (y_pos>maxy) maxy=y_pos;
 
 			my_panel.addBB("BB "+cur_node, x_pos, y_pos,
 												 my_panel.simulation.
@@ -1583,6 +1592,8 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
 			rest = rest.substring(spos+1);
 			
 			y_pos = (new Integer(rest)).intValue();
+			if (x_pos>maxx) maxx=x_pos;
+			if (y_pos>maxy) maxy=y_pos;
 
 			if(trans_type.equals("tcp")) {
 					r = my_panel.simulation.AddTCPReceiver(domain);

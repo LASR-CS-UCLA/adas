@@ -1,8 +1,8 @@
 import java.io.*;
 import java.awt.*;
 
+
 class ParsecSimulation {
-  
   static int COLORCOUNTER = 0;
 	boolean batch = false;
   final public static int IROUTER=0, BROUTER=1;
@@ -13,7 +13,6 @@ class ParsecSimulation {
   final static int FROM = 1;
   final static int TO   = 2;
   final static int BOTH = 3;
-  //SimulationData simData = null; // ???????
 
   static GraphPanel panel; /* there's a one to one association with the panel
 					 * and we need to know which one is ours
@@ -176,11 +175,11 @@ class ParsecSimulation {
     return 1;
   }*/
 
-  synchronized public void UpdateColors(int message_type, int entity_type,
-			   int local_addr, int iface, int time_now) {
+  synchronized public void UpdateColors(int message_type, int srcnode,
+			   int fromnode, int tonode,  int time_now) {
 	// first we must locate the edge in question
-		int from = panel.findNodeWithID( local_addr );
-		int to = panel.findNodeWithID( iface );
+		int from = panel.findNodeWithID( fromnode );
+		int to = panel.findNodeWithID( tonode );
 		int mode = 0;
 		int x;
 		
@@ -194,46 +193,47 @@ class ParsecSimulation {
 			return;
 		}
 
-		System.out.println("FROM: " + from + " TO: " + to + " TYPE: " + message_type + " time "+time_now);
 		graph.time.setText(""+time_now);
 		// compare with edges currently there:
 		for (x = 0; x < panel.nedges; x++) {
 			if (panel.edges[x].from == from && panel.edges[x].to == to) {
-				System.out.println("Found Target edge! with no " + x);
 				mode = 1;
 				break;
 			}
 			if (panel.edges[x].to == from && panel.edges[x].from == to) {
-				System.out.println("Found Target edge! with no " + x);
 				mode = 2;
 				break;
 			}
 		}
 	
-		System.out.println("X== " + x + " mode: " + mode);
 		if (mode == 0)
 			return;
 
 		Color oldColor;
+                panel.edges[x].has_packet = true;
+                panel.edges[x].srcnode = srcnode;
+                panel.edges[x].fromnode = from;
+                panel.edges[x].tonode = to;
 		// I hate duplicating the code:
 		if (mode == 1) {
 			oldColor = panel.edges[x].from_color;
 			panel.edges[x].from_color = getColor(message_type);
-			System.out.println("color has been set to: " + panel.edges[x].from_color.toString());
 		}	else {
 			oldColor = panel.edges[x].to_color;
 			panel.edges[x].to_color = getColor(message_type);
-			System.out.println("color has been set to: " + panel.edges[x].to_color.toString());
 		}
 
 		panel.update();
+                //panel.edges[x].has_packet = false;
+		/*
 		for (int d = 0; d < 1000000; d++) ;	// busy wait...
+		
 		if (mode == 1)
 			panel.edges[x].from_color = oldColor;
 		else
 			panel.edges[x].to_color = oldColor;
 		panel.update();
-                System.out.println("Exiting from color update");
+		*/
   } // UpdateColors()	
 
   private Color getColor(int message_type)

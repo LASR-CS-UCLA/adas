@@ -269,7 +269,7 @@ AcceptUnicastRouteQuery(FILE *out, message unicast_route_query *msg,NODE_ENTRY *
     out_if = ndentry->rtable[msg->destination].out_if; 
 
     nexthop = ndentry->rtable[msg->destination].next_router;
-    cost 	= ndentry->rtable[nexthop].cost;
+    cost 	= ndentry->rtable[msg->destination].cost;
     flags   = ndentry->rtable[msg->destination].flags;
     egress_router = ndentry->rtable[msg->destination].egress_router;
 

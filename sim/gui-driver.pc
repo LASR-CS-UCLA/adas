@@ -898,7 +898,7 @@ void start_simulation(int initial_seed, int trace_level) {
 	  send start_sim{} to ParsecBBs[i].bb_entity;
       }
   send Upcall{
-      TIME, -1, self, 0, 0, simclock()
+      TIME, -1, self, 0, 0, 0, simclock()
 	} to self after GUI_TIMER_INTERVAL;
 } /* start_simulation() */
 
@@ -911,7 +911,11 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
     clocktype internal_steps;
 
     internal_steps = (clocktype)(steps * TU_SEC);
-  
+    printf("Steps %d\n ",internal_steps);
+    send Upcall{
+           TIME, -1, self, 0, 0, 0, simclock()
+    } to self after GUI_TIMER_INTERVAL;
+                      
     while(1) 
 	{
 	    receive (Upcall event) 
@@ -921,32 +925,38 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
 			  rep.type = event.message_type;
 			  rep.cost = simclock()/TU_SEC;
 			  write_data(sock, (char *)&rep, sizeof(Request));
-			  send Upcall{
-			      TIME, -1, self, 0, 0, simclock()
-				} to self after GUI_TIMER_INTERVAL;
+		  	  send Upcall{
+		      		TIME, -1, self, 0, 0, 0, simclock()
+		  	  } to self after GUI_TIMER_INTERVAL;
+                         continue;
 		      } 
 		  else 
 		      {
 			  rep.type = event.message_type;
-			  rep.which = event.entity_type;
-			  rep.source = event.local_addr;
+			  rep.which = event.src;
+			  rep.source = event.fromnode;
+			  rep.dest[0] = event.tonode;
+			/*
 			  if (event.entity_type == SENDER || event.entity_type == RECEIVER || event.entity_type == TCP_SENDER || event.entity_type == TCP_RECEIVER) 
 			      {
 				  rep.dest[0] = Nodes[event.local_addr].neighbors[0].dest; 
-				  /* ...because by default they have one neighbor! only */
 			      }
 			  else
 			      rep.dest[0] = event.iface;
-			  rep.cost = event.time_now;
+			  rep.cost = event.time_now;*/
 		      }
 	  
-		  if (!nogui || event.time_now - start >= internal_steps) 
-		      {
-			  if(rep.type != TIME) 
+		  if (!nogui && event.time_now - start < internal_steps)
+			  if(rep.type == DATA) 
 			      {
+			  	  rep.cost = simclock()/TU_SEC;
 				  write_data(sock, (char *)&rep, sizeof(Request));
-                                  printf("Came here\n");
+				  continue;
 			      }
+ 
+		  if (event.time_now - start >= internal_steps) 
+		      {
+			  printf("Waiting.......");
 			  read_data(sock, (char *)&rep, sizeof(Request)); /* supposedly next request for Nsteps*/
 			  if (rep.type == QUIT) 
 			      {
@@ -1021,7 +1031,11 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
 		      }
 		  
 		  if (!nogui)
-		      sleep(delay*1000); 
+			{
+			printf("Sleeping");
+		      sleep(delay*1000);
+			} 
+ 		  
 	      }
 	} /* while(1) */
 } /* simulate() */

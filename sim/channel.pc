@@ -91,11 +91,11 @@ entity CHANNEL(ename creator, int idnum, int success_rate, int meas_type, int tr
 		  if (ptc1.force == 1)
 		      {
 			  /* this packet is forced to be sent to a neighbor */
-			  forward_packet(&ip_info, my_id, ptc1.next_hop,lasthop,ptc1.ip_header, payload, ptc1.size, stat);
+			  forward_packet(&ip_info, my_id, ptc1.next_hop,lasthop,ptc1.ip_header, payload, ptc1.size, stat, creator);
 		      }
 		  else
 		      {  
-			  process_packet(&ip_info, my_id, ptc1.my_id, ptc1.ip_header, payload,ptc1.size,stat); 
+			  process_packet(&ip_info, my_id, ptc1.my_id, ptc1.ip_header, payload,ptc1.size,stat, creator); 
 		      }
 	      } 
 	    or receive (tx_timer t1) 
@@ -144,7 +144,7 @@ entity CHANNEL(ename creator, int idnum, int success_rate, int meas_type, int tr
 			  numPacketsQueued--;
 		      }
 		  bcopy(pkt.payload, payload, pkt.size);
-		  process_packet(&ip_info, my_id, pkt.sender_id, pkt.ip_header, payload, pkt.size,stat);
+		  process_packet(&ip_info, my_id, pkt.sender_id, pkt.ip_header, payload, pkt.size,stat, creator);
 	      } /* receive, channel_packet */
 	    or receive (Terminate tt) 
 	      {
@@ -181,7 +181,7 @@ entity CHANNEL(ename creator, int idnum, int success_rate, int meas_type, int tr
  * to the next hop by calling forward_packet().
  */
 
-void process_packet(iplayer_info *ip_infop, ADDRESS my_id, ADDRESS lasthop, struct ip iphdr, char *payload, int size, ename stat) 
+void process_packet(iplayer_info *ip_infop, ADDRESS my_id, ADDRESS lasthop, struct ip iphdr, char *payload, int size, ename stat, ename creator) 
 {
     int flag;
     if (iphdr.ip_src==my_id)
@@ -208,7 +208,7 @@ void process_packet(iplayer_info *ip_infop, ADDRESS my_id, ADDRESS lasthop, stru
 
 	    /* forward unicast packet */
 		
-	    forward_packet(ip_infop, my_id, iphdr.ip_dst, lasthop, iphdr, payload,size, stat); 
+	    forward_packet(ip_infop, my_id, iphdr.ip_dst, lasthop, iphdr, payload,size, stat, creator); 
 	} 
     else 
 	{
@@ -248,7 +248,7 @@ void process_packet(iplayer_info *ip_infop, ADDRESS my_id, ADDRESS lasthop, stru
 		    return;
 		}
  
-	    forward_packet(ip_infop, my_id,iphdr.ip_dst, lasthop, iphdr,payload,size, stat);
+	    forward_packet(ip_infop, my_id,iphdr.ip_dst, lasthop, iphdr,payload,size, stat, creator);
 	}
 } /* process_packet() */
 
@@ -345,7 +345,8 @@ void submit_packet(iplayer_info *ip_infop, ADDRESS my_id, ADDRESS lasthop, struc
  *
  */
 
-void forward_packet(iplayer_info *ip_infop,  ADDRESS my_id, ADDRESS destination, ADDRESS lasthop, struct ip iphdr, char *payload, int size, ename stat)
+void forward_packet(iplayer_info *ip_infop,  ADDRESS my_id, ADDRESS destination, ADDRESS lasthop, struct ip iphdr, char *payload, int size, ename stat, ename 
+creator)
 {
     ADDRESS nexthop;
     ADDRESS erouter;
@@ -477,6 +478,7 @@ void forward_packet(iplayer_info *ip_infop,  ADDRESS my_id, ADDRESS destination,
           is_filter = ur1.is_filter;
          }
         }    
+	
   }
 
     send unicast_domain_query{
@@ -510,14 +512,6 @@ void forward_packet(iplayer_info *ip_infop,  ADDRESS my_id, ADDRESS destination,
         }
     }
 
-    if (dist1==ROUTING_BELLMANFORD_INFINITY)
-	{
-		send report_dropped{
-			2, my_id
-			} to stat;
-		return;
-	}
-	
     if (out_if1!=out_if2 && my_id!=iphdr.ip_src && is_filter==1 && next1>=0)
 	{ 
 	    printf("TIME %d: Node %d spam source %d destined for %d lasthop %d going thru %d interface %d\n",simclock(),my_id,iphdr.ip_src,iphdr.ip_dst,lasthop,next1,out_if1 );
@@ -570,7 +564,20 @@ void forward_packet(iplayer_info *ip_infop,  ADDRESS my_id, ADDRESS destination,
                   ip_infop->nodes[index].route_cache = ur1;
                   ip_infop->nodes[index].cache_misses++;
                   nexthop = ur1.nexthop;
+		  dist1=ur1.cost;
                   erouter = ur1.egress_router;
+    		if (dist1>=ROUTING_BELLMANFORD_INFINITY)
+		{
+		printf("dropping one hop loop between %d and %d\n",my_id, lasthop);
+		send report_dropped{
+			2, my_id
+			} to stat;
+		return;
+		}
+		else
+		    printf("me %d lasthop %d nexthop %d dist %d \n",my_id, lasthop, nexthop, dist1);		   
+
+
               } /* receive */
             /* else, cache failed */
             /* disabled */
@@ -822,7 +829,8 @@ void forward_packet(iplayer_info *ip_infop,  ADDRESS my_id, ADDRESS destination,
 
 		    if(ip_infop->trace_level & PACKET_TRACE)
 			fprintf(ip_infop->out,"%.4f|Node: %3ld| Encap pkt to %u, COA: %u, next_hop: %u\n",NOW, my_id, iphdr.ip_dst, nexthop,ip_infop->nodes[index].route_cache.out_if);
-				
+		    
+	
 		    if(enqueue_packet(ip_infop,my_id,ip_infop->nodes[index].route_cache.out_if,outer_ip,new_payload,new_size, index, -1, stat))
 			{ 
 			    numPacketsDropped++;
@@ -835,6 +843,10 @@ void forward_packet(iplayer_info *ip_infop,  ADDRESS my_id, ADDRESS destination,
 	    else 
 		{
 #endif /* TUNNEL */
+		   if (nexthop==lasthop)
+			printf("one hop loop between %d and %d dist %d\n",my_id, lasthop, dist1);
+
+                    send Upcall {DATA, ROUTER, self, my_id, nexthop, iphdr.ip_src,simclock()} to creator;
 		    res = enqueue_packet(ip_infop,my_id,nexthop,iphdr, payload,size, index, n_id, stat);
 		    if(res) 
 			{

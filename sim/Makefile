@@ -325,7 +325,10 @@ NetworkUtil.o: /usr/include/bits/errno.h /usr/include/linux/errno.h
 NetworkUtil.o: /usr/include/asm/errno.h /usr/include/string.h
 NetworkUtil.o: /usr/include/sys/wait.h /usr/include/bits/waitflags.h
 NetworkUtil.o: /usr/include/bits/waitstatus.h /usr/include/bits/siginfo.h
-NetworkUtil.o: /usr/include/netinet/in.h /usr/include/stdint.h
+NetworkUtil.o: /usr/include/netinet/in.h /usr/include/limits.h
+NetworkUtil.o: /usr/include/bits/posix1_lim.h /usr/include/bits/local_lim.h
+NetworkUtil.o: /usr/include/linux/limits.h /usr/include/bits/posix2_lim.h
+NetworkUtil.o: /usr/include/stdint.h /usr/include/bits/wordsize.h
 NetworkUtil.o: /usr/include/bits/socket.h /usr/include/bits/sockaddr.h
 NetworkUtil.o: /usr/include/asm/socket.h /usr/include/asm/sockios.h
 NetworkUtil.o: /usr/include/bits/in.h /usr/include/bits/byteswap.h
@@ -333,11 +336,9 @@ NetworkUtil.o: /usr/include/sys/socket.h /usr/include/unistd.h
 NetworkUtil.o: /usr/include/bits/posix_opt.h /usr/include/bits/confname.h
 NetworkUtil.o: /usr/include/getopt.h /usr/include/sys/time.h
 NetworkUtil.o: /usr/include/bits/time.h /usr/include/dirent.h
-NetworkUtil.o: /usr/include/bits/dirent.h /usr/include/bits/posix1_lim.h
-NetworkUtil.o: /usr/include/bits/local_lim.h /usr/include/linux/limits.h
-NetworkUtil.o: /usr/include/netdb.h /usr/include/rpc/netdb.h
-NetworkUtil.o: ./include/Common.h ./include/Util.h /usr/include/assert.h
-NetworkUtil.o: /usr/include/stdio.h
+NetworkUtil.o: /usr/include/bits/dirent.h /usr/include/netdb.h
+NetworkUtil.o: /usr/include/rpc/netdb.h ./include/Common.h ./include/Util.h
+NetworkUtil.o: /usr/include/assert.h /usr/include/stdio.h
 NetworkUtil.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/stdarg.h
 NetworkUtil.o: /usr/include/libio.h /usr/include/_G_config.h
 NetworkUtil.o: /usr/include/bits/stdio_lim.h
@@ -607,7 +608,12 @@ ParsecSimulation.o: ./include/Common.h ./include/Util.h /usr/include/assert.h
 ./include/NetworkUtil.o: /usr/include/bits/waitflags.h
 ./include/NetworkUtil.o: /usr/include/bits/waitstatus.h
 ./include/NetworkUtil.o: /usr/include/bits/siginfo.h
-./include/NetworkUtil.o: /usr/include/netinet/in.h /usr/include/stdint.h
+./include/NetworkUtil.o: /usr/include/netinet/in.h /usr/include/limits.h
+./include/NetworkUtil.o: /usr/include/bits/posix1_lim.h
+./include/NetworkUtil.o: /usr/include/bits/local_lim.h
+./include/NetworkUtil.o: /usr/include/linux/limits.h
+./include/NetworkUtil.o: /usr/include/bits/posix2_lim.h /usr/include/stdint.h
+./include/NetworkUtil.o: /usr/include/bits/wordsize.h
 ./include/NetworkUtil.o: /usr/include/bits/socket.h
 ./include/NetworkUtil.o: /usr/include/bits/sockaddr.h
 ./include/NetworkUtil.o: /usr/include/asm/socket.h /usr/include/asm/sockios.h
@@ -617,10 +623,8 @@ ParsecSimulation.o: ./include/Common.h ./include/Util.h /usr/include/assert.h
 ./include/NetworkUtil.o: /usr/include/bits/confname.h /usr/include/getopt.h
 ./include/NetworkUtil.o: /usr/include/sys/time.h /usr/include/bits/time.h
 ./include/NetworkUtil.o: /usr/include/dirent.h /usr/include/bits/dirent.h
-./include/NetworkUtil.o: /usr/include/bits/posix1_lim.h
-./include/NetworkUtil.o: /usr/include/bits/local_lim.h
-./include/NetworkUtil.o: /usr/include/linux/limits.h /usr/include/netdb.h
-./include/NetworkUtil.o: /usr/include/rpc/netdb.h ./include/Common.h
+./include/NetworkUtil.o: /usr/include/netdb.h /usr/include/rpc/netdb.h
+./include/NetworkUtil.o: ./include/Common.h
 ./include/messages.o: /usr/include/stdio.h /usr/include/features.h
 ./include/messages.o: /usr/include/sys/cdefs.h /usr/include/gnu/stubs.h
 ./include/messages.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/stddef.h

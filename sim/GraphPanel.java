@@ -6,12 +6,14 @@ import javax.swing.*;
 import java.io.*;
 
 
-class GraphPanel extends Canvas implements Runnable, Scrollable {
+class GraphPanel extends Canvas implements Runnable {
+ static Color colors[]={Color.red, Color.blue, Color.cyan, Color.green, Color.gray, Color.magenta, Color.orange,
+        Color.red, Color.pink, Color.white, Color.yellow, Color.black};
+   static int taken[]={-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1}; 
 		
-	private int maxUnitIncrement;
-	final int MAX_NODES = 260;
+  final int MAX_NODES = 260;
   final int MAX_EDGES = 400;
-	final int MAX_TRACERS = 20;
+  final int MAX_TRACERS = 20;
   final int MAX_MCAST_GROUPS = 100;
   final int MAX_DOMAINS = 20;
   final static long DELAY = 1; /* in msec */
@@ -106,9 +108,7 @@ class GraphPanel extends Canvas implements Runnable, Scrollable {
 										 
 
   public GraphPanel(Graph g, int port, String debugArgs[]) {
-		maxUnitIncrement=1;
 		parent_graph = g;
-		this.setSize(1000, 1000);
 		addMouseListener(new MouseAdapter() {
       public void mousePressed(MouseEvent evt) {
 				GraphPanel.this.mousePressed(parent_graph, evt);
@@ -663,19 +663,20 @@ class GraphPanel extends Canvas implements Runnable, Scrollable {
       int y1 = (int)(nodes[e.from].y * scale);
       int x2 = (int)(nodes[e.to].x * scale);
       int y2 = (int)(nodes[e.to].y * scale);
-
       int len = (int)Math.abs(Math.sqrt((x1-x2)*(x1-x2) +
                               (y1-y2)*(y1-y2)) - e.len);
 
       int midpoint_x = (x2-x1)/4;
       int midpoint_y = (y2-y1)/4;
-
+ 
 			if(nodes[e.from].isBB() || nodes[e.to].isBB())
 				offgraphics.setColor(new Color(170,170,170));
 			else
 				offgraphics.setColor(e.edge_color);
 			
       offgraphics.drawLine(x1, y1, x2, y2);
+      int x_pos=e.pos*midpoint_x;
+      int y_pos=e.pos*midpoint_y;
 
 			Color oldColor = offgraphics.getColor();
 			if(!nodes[e.from].isBB() && !nodes[e.to].isBB()) {
@@ -683,6 +684,41 @@ class GraphPanel extends Canvas implements Runnable, Scrollable {
 				offgraphics.fillOval(x1+midpoint_x-4/2, y1+midpoint_y-4/2,(int)(4* scale),(int)(4*scale));
 				offgraphics.setColor(e.to_color);
 				offgraphics.fillOval(x2-midpoint_x-4/2, y2-midpoint_y-4/2,(int)(4*scale),(int)(4*scale));
+				if (e.has_packet)
+				{
+					Color packColor;
+					int j=FindColor(e.srcnode);
+					if (j==-1)
+					{
+						int k=FindFreeColor();
+						if (k==-1)
+							packColor=Color.red;
+						else
+						{
+							packColor=colors[k];
+							taken[k]=e.srcnode;
+						}
+					}
+					else
+						packColor=colors[j];
+					offgraphics.setColor(packColor);
+      					x1 = (int)(nodes[e.fromnode].x * scale);
+      					y1 = (int)(nodes[e.fromnode].y * scale);
+      					x2 = (int)(nodes[e.tonode].x * scale);
+      					y2 = (int)(nodes[e.tonode].y * scale);
+      					midpoint_x = (x2-x1)/4;
+      					midpoint_y = (y2-y1)/4;
+      					x_pos=e.pos*midpoint_x;
+     			 		y_pos=e.pos*midpoint_y;
+
+					offgraphics.fillRect(x1+x_pos, y1+y_pos,(int)(10* scale),(int)(10*scale));
+					e.pos++;
+					if (e.pos==4)
+					{
+					    e.has_packet=false;
+					    e.pos=1;
+					}
+				}
 			}
 	  
 			offgraphics.setColor(oldColor);
@@ -765,7 +801,6 @@ class GraphPanel extends Canvas implements Runnable, Scrollable {
 		offgraphics.dispose();
 
     Dimension dim=parent_graph.getSize();
-    parent_graph.setSize(dim);
 		
   } // update()
 
@@ -1393,52 +1428,23 @@ class GraphPanel extends Canvas implements Runnable, Scrollable {
 	
 	simulation.Handoff(id, ((Receiver)nodes[id]).homeagent, o, n);
   }
-    public Dimension getPreferredScrollableViewportSize() {
-        return getPreferredSize();
-    }
 
-    public int getScrollableUnitIncrement(Rectangle visibleRect,
-                                          int orientation,
-                                          int direction) {
-        //Get the current position.
-        int currentPosition = 0;
-        if (orientation == SwingConstants.HORIZONTAL)
-            currentPosition = visibleRect.x;
-        else
-            currentPosition = visibleRect.y;
-                        
-        //Return the number of pixels between currentPosition
-        //and the nearest tick mark in the indicated direction.
-        if (direction < 0) {
-            int newPosition = currentPosition -
-                             (currentPosition / maxUnitIncrement) *
-                              maxUnitIncrement;
-            return (newPosition == 0) ? maxUnitIncrement : newPosition;
-        } else {
-            return ((currentPosition / maxUnitIncrement) + 1) *
-                   maxUnitIncrement - currentPosition;
-        }
-    }
-    public int getScrollableBlockIncrement(Rectangle visibleRect,
-                                           int orientation,
-                                           int direction) {
-        if (orientation == SwingConstants.HORIZONTAL)
-            return visibleRect.width - maxUnitIncrement;
-        else
-            return visibleRect.height - maxUnitIncrement;
-    }
-     
-    public boolean getScrollableTracksViewportWidth() {
-        return false;
-    }
-     
-    public boolean getScrollableTracksViewportHeight() {
-        return false;
-    }
-     
-    public void setMaxUnitIncrement(int pixels) {
-        maxUnitIncrement = pixels;
-    }
+ int FindColor(int id)
+	{
+	for(int i=0;i<taken.length;i++)
+		if(taken[i]==id)
+			return i;
+	return -1;
+	}
+
+ int FindFreeColor()
+	{
+	for(int i=0;i<taken.length;i++)
+		if(taken[i]==-1)
+			return i;
+	return -1;
+	}
+
 }
 
 class WarnDialog extends Dialog implements ActionListener {
@@ -1470,6 +1476,7 @@ class WarnDialog extends Dialog implements ActionListener {
   public void actionPerformed(ActionEvent event) {
 	setVisible(false);
   }
+ 
 }
 
   
