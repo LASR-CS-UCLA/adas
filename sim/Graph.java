@@ -1966,7 +1966,7 @@ class Main
       if (args[i].compareTo("-port") == 0) {
 				i++;
 				serverPort = Integer.parseInt(args[i]);
-				numDebugArgs = numDebugArgs - 2;
+				numDebugArgs = numDebugArgs - 1;
       }
     }
     

@@ -122,28 +122,29 @@ entity driver(int argc, char **argv) stacksize (4000000)
     int from_table_policy=0;
     int bad_traffic=0;
     int bad_mean=1;
-
-    if (argc < 5) 
+    printf("Argumenti %d\n",argc);
+    if (argc < 2) 
 	{
 		printf("Usage: %s <port-number> <filter_on> <FROM_algorithm_on> <bad_packets_on> <bad_mean>\n",argv[0]);
 		exit(1);
     	}
-    //srand(time(0));		
     PORT = atoi(argv[1]);
-    seed = rand();
-    if (argc>1)
-    	filter_policy = atoi(argv[2]);
     if (argc>2)
-    	from_table_policy = atoi(argv[3]);
+    	filter_policy = atoi(argv[2]);
     if (argc>3)
-    	bad_traffic = atoi(argv[4]);
+    	from_table_policy = atoi(argv[3]);
     if (argc>4)
+    	bad_traffic = atoi(argv[4]);
+    if (argc>5)
     	bad_mean = atoi(argv[5]);
-
+    if (argc>6)
+    	srand(atoi(argv[6]));		
+    else
+    	srand(0);		
+    seed = rand();
     trace_level = DEF_TRACE;
     
-    if(argc > 5)
-	trace_level = (int)strtol(argv[5], (char **)NULL, 16);
+    trace_level = 0;
 
     simulationManager = self;
     
@@ -330,7 +331,7 @@ void check_request(int s, int seed, int trace_level, int filter_policy, int from
 	    case N_STEPS:
 		if (first_time) 
 		    {
-			start_simulation(seed, trace_level, filter_policy, from_table_policy, bad_traffic, bad_mean);
+			start_simulation(seed, trace_level,filter_policy,from_table_policy, bad_traffic, bad_mean);
 			first_time = 0;
 		    }	
 		/* collect state */
@@ -430,8 +431,9 @@ void add_edge(int s, int d, long delay, long bw, int quetype, int min_thres, int
 }
 
 
-void start_simulation(int initial_seed, int trace_level, int filter_policy, int from_table_policy, int bad_traffic, int bad_mean) {
+void 	start_simulation(int initial_seed, int trace_level, int filter_policy, int from_table_policy, int bad_traffic, int bad_mean) {
   
+    int		allocs_created = 0;
     int		i, j, k;
     sockaddr_in dest[MAX_REC_NUM], src;
     adj_entry 	AdjacencyMatrix[MAX_NODE_NUMBER][MAX_NODE_NUMBER];
@@ -441,25 +443,20 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
     double 	tspec_parms[NUM_OF_TPARMS];
     ADDRESS    	tmpaddr[MAX_INTERFACE_NUM];
     struct link_char linkinfo[MAX_INTERFACE_NUM];
-    int		allocs_created = 0;
     message	BB_topology bbtop;
     message	BBentity bbentity;
     int		bnum;
     short   	seeds[3];
     FILE* chantrace;
+    seeds[0] = seeds[1] = seeds[2] = 0; //(short)initial_seed;
 
-    seeds[0] = seeds[1] = seeds[2] = (short)initial_seed;
-  
-    /* create one entity to gather statistics */
     ParsecStatistics = new Statistics(self);
 
-    chantrace=fopen("traces/packettrace.txt","w");
 	
     channel = new CHANNEL(self, 0, 100, 1, trace_level,ParsecStatistics, chantrace, filter_policy, from_table_policy); 
     dvmrp   = new DVMRP(self, 0, trace_level,ParsecStatistics);
     ralloc = new Ralloc(self, 0, trace_level,1,ParsecStatistics);
     tcp = new TCP(self, 0, trace_level,ParsecStatistics);
-    /* first the Channel related stuff... */
 
     while(allocs_created < 1) 
 	{
@@ -469,8 +466,6 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
 	      }
 	}
 
-    /* the following loop is MapNodes */
-    /* we cyclically assign nodes to partitions based on their node id */
 
     for (i = 0; i < n_nodes; i++) 
 	{
@@ -478,7 +473,6 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
 		{
 		case ROUTER:
 		case ROUTER_BORDER:
-		    /* create the interfaces: */
 		    n_plain_routers++;
 		    memcpy((struct link_char *)linkinfo, (struct link_char *)(Nodes[i].neighbors), sizeof(struct link_char)*Nodes[i].howmany);
 		    send node_char_msg {
@@ -487,7 +481,6 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
 				
 		    break;
 		case BB:
-		    /* create the interfaces: */
 		    for (j = 0; j < Nodes[i].howmany; j++) 
 			{
 			    tmpaddr[j] = Nodes[i].neighbors[j].dest;  
@@ -519,10 +512,6 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
 			Nodes[i].sender_traffic, trace_level, Nodes[i].start, Nodes[i].sleep,ParsecStatistics, bad_traffic, bad_mean);
 		    break;
 		case RECEIVER:
-		    /* can be either -1 or "itself" depending where 
-		     * simulatio.AddReceiver
-		     * was called from (LoadTopology/GraphPanel) better fix it!
-		     */
 		    if (Nodes[i].dest_sin_addr[0] == -1)
 			dest[0].sin_addr = i;
 		    else
@@ -543,12 +532,12 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
 		case TCP_RECEIVER:
 		    ParsecTcpReceivers[n_tcp_receivers++] = new TCP_Receiver(self, (ADDRESS)i, trace_level,ParsecStatistics);
 		    break;
-		} /* switch */	
-	} /* for(i..) */
+		} 
+	} 
     for (i=0;i<n_domains;i++)
     {
     	rip[i]= new RIP(self, i, trace_level,ParsecStatistics); 
-    	ia[i]= new IA(self, i, trace_level,ParsecStatistics, n_nodes); 
+    	ia[i]= new IA(self, i, 0, ParsecStatistics, n_nodes); 
     }
     printf("Domains %d\n",n_domains);
     for(i=0;i<n_nodes;i++)
@@ -556,9 +545,6 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
     
        bgp = new BGP(self, trace_level, ParsecStatistics);
 
-  /*
-   * the following lines of code (many of them) implement assign_nodes
-   */
   printf("Num nodes %d\n",n_nodes);
   for( node_id = 0 ; node_id < n_nodes; node_id++ ) 
       {	
@@ -598,7 +584,6 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
                     } to bgp;
 
       }
-  /* Create filters in channel entities */
 
   for ( filter_id = 0; filter_id < n_filters; filter_id++) 
       {
@@ -610,7 +595,6 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
   send top_over{} to ParsecStatistics;
   send start_simulation{} to ParsecStatistics;
   send num_domains{n_domains} to ParsecStatistics;
-  /* finish assigning nodes */
   send top_over{} to channel;
   send top_over{} to dvmrp;
   send top_over{} to tcp;
@@ -701,6 +685,7 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
 		  bb++;
 		  break;
 	      case SENDER:
+		  printf("sender\n");
 		  send local_entity{ 
 		      IPPROTO_RSVP, ParsecSenders[sen], j 
 			} to channel;
@@ -721,6 +706,7 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
 		  sen++;
 		  break;
 	      case RECEIVER:
+		  printf("receiver\n");
 		  send local_entity{ 
 		      IPPROTO_RSVP, ParsecReceivers[rec], j 
 			} to channel;
@@ -765,7 +751,6 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
       }
   if (sen != n_senders || rec != n_receivers || bb!=n_bbs || tcp_sen != n_tcp_senders || tcp_rec != n_tcp_receivers )
       printf("THERE IS AN ERROR IN THE CODE!\n");
-  /* end of informing local comm. topology */
   send top_over{} to channel;
   send top_over{} to dvmrp;
   send top_over{} to tcp;
@@ -817,9 +802,7 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
   send bbentity 
     to ralloc;
 
-  /* end of assign_nodes */
 
-  /* Initialize the Adjacancy Matrix */
   
   for(i = 0; i < n_nodes; i++)
       for(j = 0; j < n_nodes; j++)
@@ -848,10 +831,8 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
 	      AdjacencyMatrix[i][Nodes[i].neighbors[j].dest].domain = Nodes[Nodes[i].neighbors[j].dest].domain;
 	  }
 
-  /* call this function to initialize the routing table */
   initialize_routing_table(AdjacencyMatrix, n_nodes, &dvmrp, 1,trace_level, rip, n_domains, DomainMap); 
 
-  /* Initialize peer list of BGP nodes*/
   for(i = 0; i < n_nodes; i++){
          if(Nodes[i].type == ROUTER_BORDER){
             for(j = 0; j < Nodes[i].howmany; j++){
@@ -862,18 +843,15 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
 
   send top_over{} to bgp;
 
-  /* wait for the created entities to get ready for simulation */
   NumModule = 4;
   for( i=0; i< NumModule + n_nodes-rout+n_domains; i++ ) 
       {
 	  receive(ready r1);
       }	
-  /* waiting for BGP's ready */
   receive(ready r2);
 
   printf("Starting simulation");
 
-  /* start simulation */
   send start_sim{} to channel;
   send start_sim{} to dvmrp;
   send start_sim{} to tcp;

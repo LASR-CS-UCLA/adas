@@ -128,7 +128,6 @@ int send_datapacket(FILE *out,  sockaddr_in src, ename channel, traffic_char *sc
     if (bad) 
 	{
 	    /* Fill the IP header */
-		
 	    numUDPacketsSent++;
 	    ipheader.seqnum = numUDPacketsSent;
 	    ipheader.ip_dst = schar->cur_rec.sin_addr;

@@ -5,7 +5,7 @@
 #include "messages.h" 
 #include <stdlib.h>
 
-FILE* stattrace;
+FILE* stattrace, *pptrace;
 
 /* Entity for gathering statistics about sent/received packets, drops and reasons for drops */
 int Find(struct Stat_entry_t* array, int size, int key)
@@ -43,9 +43,12 @@ entity Statistics(ename driver)
     int packetsTTLDropped=0;
     int packetsSpamDropped=0;
     int domains=0;
+    int TreeSize=0;
+    int TableSize=0;
     long IA_bandwidthCost=0;
 
     stattrace=fopen("traces/statistics.txt","w");
+    pptrace=fopen("traces/paper.txt","a");
     
     for (node_count = 0, top_over_tag = 0; top_over_tag == 0;)
 	{
@@ -136,8 +139,12 @@ entity Statistics(ename driver)
 			receive (IA_bandwidth_cost iac)
 			{
 				IA_bandwidthCost+=iac.cost;
+				TreeSize+=iac.tree_size;
+				TableSize+=iac.table_size;
 			}
 		  }
+		  TreeSize/=domains;
+		  TableSize/=domains;
 		  fprintf(stattrace,"***************** STATISTICS **********************\n"); 
 		  fprintf(stattrace,"** Senders: \n");
 		  for(i=0;i<node_count;i++)
@@ -184,6 +191,7 @@ entity Statistics(ename driver)
 			  packetsTTLDropped+=Node_stat[i].ttldropped;
 			  packetsSpamDropped+=Node_stat[i].spam;
 		      }		
+		  fprintf(stattrace,"Nodes: %d\n",node_count);
 		  fprintf(stattrace,"Total sent: %d\n",packetsSent);
 		  fprintf(stattrace,"Total badsent: %d\n",packetsBadSent);
 		  fprintf(stattrace,"Total received: %d\n",packetsReceived);
@@ -191,6 +199,10 @@ entity Statistics(ename driver)
 		  fprintf(stattrace,"Total TTL dropped: %d\n",packetsTTLDropped);
 		  fprintf(stattrace,"Total spam dropped: %d\n",packetsSpamDropped);
 		  fprintf(stattrace,"Total IA bandwidth cost: %d\n",IA_bandwidthCost);
+		  fprintf(stattrace,"Avg tree size: %d\n",TreeSize);
+		  fprintf(stattrace,"Avg table size: %d\n",TableSize);
+		  fprintf(pptrace,"%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n",node_count,packetsSent,packetsBadSent,packetsReceived,packetsDropped,
+			packetsTTLDropped,packetsSpamDropped,IA_bandwidthCost,TreeSize,TableSize);
 		  fprintf(stattrace,"\n*************** END STATISTICS *******************\n"); 
 
 	      }

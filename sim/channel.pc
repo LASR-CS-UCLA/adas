@@ -17,7 +17,7 @@ int numPacketsSpam=0;
 int numPacketsReceived=0;
 int numPacketsSent=0;
 
-FILE* sentfile, *badsentfile, *dropfile, *ttldropfile, *spamfile, *receivedfile;
+FILE* sentfile, *badsentfile, *dropfile, *ttldropfile, *spamfile, *receivedfile, *packetfile;
 
 entity CHANNEL(ename creator, int idnum, int success_rate, int meas_type, int trace_level, ename stat, 
 FILE* chantrace, int filter_policy, int from_table_policy)
@@ -36,6 +36,7 @@ stacksize(100000000)
     ttldropfile=fopen("traces/ttldropfile.txt","w");
     spamfile=fopen("traces/spamfile.txt","w");
     receivedfile=fopen("traces/receivedfile.txt","w");
+    packetfile=fopen("traces/packetfile.txt","w");
     //fprintf(sentfile,"t \ts \td \tTTL \tsp \tr\n");
     /* Initialization */
     ip_info.node_count = 0;
@@ -208,6 +209,7 @@ chantrace, int filter_policy, int from_table_policy, int bad)
 	{ /* packet for me, submit it */ 
 	    numPacketsReceived++;
 	    fprintf(receivedfile,"%f\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+	    fprintf(packetfile,"%f\t\t\t\t\t\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
 	    submit_packet(ip_infop, my_id, lasthop, iphdr, payload, size);
 	    send report_received{
 		1,my_id
@@ -400,13 +402,19 @@ creator, FILE* chantrace, int filter_policy, int from_table_policy, int bad)
    {
     //printf("Bad packet %d\n",iphdr.seqnum);
     if (iphdr.seqnum>0)
-	fprintf(badsentfile,"%f\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+	{
+		fprintf(badsentfile,"%f\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+		fprintf(packetfile,"%f\t\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+	}
    }
     else if (bad==2)
     {
     //printf("Good packet %d\n",iphdr.seqnum);
     if (iphdr.seqnum>0 && iphdr.seqnum<seqnum+10000)
-	fprintf(sentfile,"%f\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+	{	
+		fprintf(sentfile,"%f\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+		fprintf(packetfile,"%f\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+	}
     }
     //printf("In forward packet at %d from %d to %d\n", my_id, iphdr.ip_src, iphdr.ip_dst);
     /* Maybe drop packet due to link errors, for now never happens */
@@ -422,12 +430,15 @@ creator, FILE* chantrace, int filter_policy, int from_table_policy, int bad)
     if(!iphdr.ip_ttl) 
 	{
 	    printf("%d Dropping TTL packet with number %d for %d\n",my_id,iphdr.seqnum, iphdr.ip_dst);
-	    fprintf(chantrace, "%d ttl\n",(int)(simclock()/(float)TU_SEC));
+	    //fprintf(chantrace, "%d ttl\n",(int)(simclock()/(float)TU_SEC));
 	    send report_ttldrop{
 		2,my_id
 		  } to stat; 
     	if (iphdr.seqnum>0)
+	{
 	    fprintf(ttldropfile,"%f\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+	    fprintf(packetfile,"%f\t\t\t\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+	}
 	    return;
 	}
 
@@ -438,13 +449,16 @@ creator, FILE* chantrace, int filter_policy, int from_table_policy, int bad)
     if(index == -1) 
 	{
 	    //drop packet
-	    fprintf(chantrace,"1d\n");
+	    //fprintf(chantrace,"1d\n");
 	    numPacketsDropped++;
 	    send report_dropped{
 		2, my_id
 		  } to stat;
     if (iphdr.seqnum>0)
-		    fprintf(dropfile,"%f\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+	{
+	    fprintf(dropfile,"%f\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+	    fprintf(packetfile,"%f\t\t\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+	}
 	    return;
 	}
 
@@ -462,13 +476,16 @@ creator, FILE* chantrace, int filter_policy, int from_table_policy, int bad)
 
 	    if(i==ip_infop->nodes[index].num_of_interfaces) 
 		{
-	    	    fprintf(chantrace,"2d\n");
+	    	    //fprintf(chantrace,"2d\n");
 		    numPacketsDropped++;
 		    send report_dropped{
 			2, my_id
 			  } to stat;
     if (iphdr.seqnum>0)
+		{
 		    fprintf(dropfile,"%f\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+		    fprintf(packetfile,"%f\t\t\t\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+		}
 		    return;
 		}
     
@@ -650,21 +667,24 @@ creator, FILE* chantrace, int filter_policy, int from_table_policy, int bad)
 
    if (lasthop!=out_if2 && my_id!=iphdr.ip_src && filter_policy ==1 && next1>=0 && next2>=0 && bad==0)
 	{ 
-	    fprintf(chantrace, "TIME %d: Node %d is dropping spam packet with number %d\n", (int)(simclock()/(float)TU_SEC),my_id, iphdr.seqnum); 
-	    fprintf(chantrace, "\t packet sent from %d destined for %d lasthop %d should be %d\n",iphdr.ip_src,iphdr.ip_dst,lasthop, next2);
+	    //fprintf(chantrace, "TIME %d: Node %d is dropping spam packet with number %d\n", (int)(simclock()/(float)TU_SEC),my_id, iphdr.seqnum); 
+	    //fprintf(chantrace, "\t packet sent from %d destined for %d lasthop %d should be %d\n",iphdr.ip_src,iphdr.ip_dst,lasthop, next2);
 	    numPacketsSpam++;
 	    send report_spam{
 		2, my_id
 		  } to stat;
     if (iphdr.seqnum>0)
+	{
 	    fprintf(spamfile,"%f\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+	    fprintf(packetfile,"%f\t\t\t\t\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+	}
 	    return;
 	}		 
     else
 	{
-	    fprintf(chantrace, "TIME %d: Node %d is not dropping spam packet with number %d\n", (int)(simclock()/(float)TU_SEC),my_id, iphdr.seqnum); 
-	    fprintf(chantrace, "\t packet sent from %d destined for %d lasthop %d should be %d\n",iphdr.ip_src,iphdr.ip_dst,lasthop, next2);
-    	    fprintf(chantrace, "TIME %d: Node %d got packet for %d forwarding \n", (int)(simclock()/(float)TU_SEC),my_id, iphdr.ip_dst); 
+	    //fprintf(chantrace, "TIME %d: Node %d is not dropping spam packet with number %d\n", (int)(simclock()/(float)TU_SEC),my_id, iphdr.seqnum); 
+	    //fprintf(chantrace, "\t packet sent from %d destined for %d lasthop %d should be %d\n",iphdr.ip_src,iphdr.ip_dst,lasthop, next2);
+    	    //fprintf(chantrace, "TIME %d: Node %d got packet for %d forwarding \n", (int)(simclock()/(float)TU_SEC),my_id, iphdr.ip_dst); 
 	}    
     /************ end of filtering **********************/
 
@@ -705,7 +725,7 @@ creator, FILE* chantrace, int filter_policy, int from_table_policy, int bad)
 		receive (unicast_route ur)
 		{
 		  if(ur.flags == 1){
-	    		fprintf(chantrace,"3d\n");
+	    		//fprintf(chantrace,"3d\n");
 		 	numPacketsDropped++;
 		  	send report_dropped{
 		    		2, my_id
@@ -728,10 +748,13 @@ creator, FILE* chantrace, int filter_policy, int from_table_policy, int bad)
               {
                   if (ur1.flags == ROUTE_EXPIRED)
                       {
-	    		fprintf(chantrace,"4d\n");
+	    		//fprintf(chantrace,"4d\n");
                         numPacketsDropped++;
     			if (iphdr.seqnum>0)
-		        	fprintf(dropfile,"%f\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+		        {
+				fprintf(dropfile,"%f\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+				fprintf(packetfile,"%f\t\t\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+			}
                         send report_dropped{
                                 2, my_id
                           } to stat;
@@ -745,12 +768,15 @@ creator, FILE* chantrace, int filter_policy, int from_table_policy, int bad)
                   erouter = ur1.egress_router;
     		if (dist1>=ROUTING_BELLMANFORD_INFINITY)
 		{
-	    	fprintf(chantrace,"%d 5d dist=%d next = %d\n", (int)(simclock()/(float)TU_SEC),dist1,nexthop);
+	    	//fprintf(chantrace,"%d 5d dist=%d next = %d\n", (int)(simclock()/(float)TU_SEC),dist1,nexthop);
 		send report_dropped{
 			2, my_id
 			} to stat;
     if (iphdr.seqnum>0)
+	{
 		fprintf(dropfile,"%f\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+		fprintf(packetfile,"%f\t\t\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+	}
 		return;
 		}
 
@@ -771,13 +797,16 @@ creator, FILE* chantrace, int filter_policy, int from_table_policy, int bad)
                 {
                   if (ur1.flags == ROUTE_EXPIRED) /* expired route */
                       {
-	    		fprintf(chantrace,"6d\n");
+	    		//fprintf(chantrace,"6d\n");
                         numPacketsDropped++;
                         send report_dropped{
                                 2, my_id
                           } to stat;
     			if (iphdr.seqnum>0)
+			{
 		    	  fprintf(dropfile,"%f\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+		    	  fprintf(packetfile,"%f\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+			}
                           return;
                       }
                   /* Update cache */
@@ -787,12 +816,14 @@ creator, FILE* chantrace, int filter_policy, int from_table_policy, int bad)
                   erouter = ur1.egress_router;
 		  if (ur1.cost>=ROUTING_BELLMANFORD_INFINITY)
 		   {
-	    		fprintf(chantrace,"7d\n");
+	    		//fprintf(chantrace,"7d\n");
 			send report_dropped{
 				2, my_id
 			} to stat;
     		if (iphdr.seqnum>0)
-		        fprintf(dropfile,"%f\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+		   {
+			fprintf(packetfile,"%f\t\t\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+		   }
 			return;
 		   }
 
@@ -809,13 +840,16 @@ creator, FILE* chantrace, int filter_policy, int from_table_policy, int bad)
 	          receive(unicast_route ur1){
 		     if(ur1.flags == 1) /* removed route */
 		     {
-	    		fprintf(chantrace,"8d\n");
+	    		//fprintf(chantrace,"8d\n");
 			numPacketsDropped++;
                         send report_dropped{
                                 2, my_id
                           } to stat;
     			if (iphdr.seqnum>0)
+			{
 		    	  fprintf(dropfile,"%f\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+		    	  fprintf(packetfile,"%f\t\t\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+			}
                           return;
                       }
 
@@ -837,13 +871,16 @@ creator, FILE* chantrace, int filter_policy, int from_table_policy, int bad)
           
           if(i==ip_infop->nodes[index].num_of_interfaces)
                 {
-	    	   fprintf(chantrace,"9d\n");
+	    	   //fprintf(chantrace,"9d\n");
                    numPacketsDropped++;
                     send report_dropped{
                         2, my_id
                           } to stat;
     		if (iphdr.seqnum>0)
+		{
 		    fprintf(dropfile,"%f\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+		    fprintf(packetfile,"%f\t\t\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+		}
                     return;
                 }
 		
@@ -1014,16 +1051,18 @@ creator, FILE* chantrace, int filter_policy, int from_table_policy, int bad)
 		    new_size = iphdr.ip_len;
 
 		    
-		    fprintf(chantrace," to--- %d \n", nexthop);
+		    //fprintf(chantrace," to--- %d \n", nexthop);
 		    if(enqueue_packet(ip_infop,my_id,ip_infop->nodes[index].route_cache.out_if,outer_ip,new_payload,new_size, index, -1, stat))
 			{ 
-	    		    fprintf(chantrace,"10d\n");
+	    		    //fprintf(chantrace,"10d\n");
 			    numPacketsDropped++;
 			    send report_dropped{
 				2,my_id
 				  } to stat;
     			if (iphdr.seqnum>0)
-		    	    fprintf(dropfile,"%f\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+		    	{
+			    fprintf(packetfile,"%f\t\t\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+			}
 			}
 		
 		} /* tunnel iface */
@@ -1034,13 +1073,16 @@ creator, FILE* chantrace, int filter_policy, int from_table_policy, int bad)
 		    res = enqueue_packet(ip_infop,my_id,nexthop,iphdr, payload,size, index, n_id, stat);
 		    if(res) 
 			{
-	    		    fprintf(chantrace,"11d\n");
+	    		    //fprintf(chantrace,"11d\n");
 			    numPacketsDropped++;
 			    send report_dropped{
 				2,my_id
 				  } to stat;
     			if (iphdr.seqnum>0)
-		            fprintf(sentfile,"%f\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+		        {
+			    fprintf(dropfile,"%f\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+			    fprintf(packetfile,"%f\t\t\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+			}
 			}
 
 #ifdef TUNNEL
@@ -1070,18 +1112,21 @@ creator, FILE* chantrace, int filter_policy, int from_table_policy, int bad)
 			  res =enqueue_packet(ip_infop,my_id,nexthop,iphdr,payload,size,index, -1, stat);
 			  if(res)
 			      {
-	    			  fprintf(chantrace,"12d\n");
+	    			  //fprintf(chantrace,"12d\n");
 				  numPacketsDropped++;
 				  send report_dropped{
 				      2,my_id
 					} to stat;
     				if (iphdr.seqnum>0)
-		    		  fprintf(dropfile,"%f\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+		    		{
+				  fprintf(dropfile,"%f\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+				  fprintf(packetfile,"%f\t\t\t%d\n",(float)(simclock()/(float)TU_SEC),iphdr.seqnum);
+				}
 			      }
 		      } /* for, list of outgoing interfaces */
 	      } /* receive multicast_query */
 	} /* multicast packet */
-fprintf(chantrace,"f %d\n",nexthop);
+//fprintf(chantrace,"f %d\n",nexthop);
 } /* forward_packet() */
 
 int McastAddress(ADDRESS addr)
