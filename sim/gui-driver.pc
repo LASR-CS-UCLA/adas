@@ -957,10 +957,11 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
 			  rep.type = event.message_type;
 			  rep.cost = simclock()/TU_SEC;
 			  write_data(sock, (char *)&rep, sizeof(Request));
+			
 		  	  send Upcall{
 		      		TIME, -1, self, 0, 0, 0, simclock()
 		  	  } to self after GUI_TIMER_INTERVAL;
-                         continue;
+                         //continue;
 		      } 
 		  else 
 		      {
