@@ -1,0 +1,253 @@
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "API.h"
+#include "in_pcb.h"
+#include "tcp.h"
+#include "tcp_proto.h"
+#include "tcp_sim.h"
+#include "tcp_timer.h"
+#include "tcp_var.h"
+#include "debug.h"
+
+static int fill_buf(struct inp_buf *, const unsigned char *, int);
+
+static void free_inp(struct inpcb *);
+
+static void insque(struct inpcb *, struct inpcb *);
+
+static void remque(struct inpcb *);
+
+/*  
+ * Insert a pcb into a queue. 
+ */
+
+void 
+insque(struct inpcb *inp, struct inpcb *head)
+{
+	struct inpcb *next;
+
+	next = head->inp_next;
+	head->inp_next = inp;
+	inp->inp_next = next;
+	inp->inp_prev = head; 
+	if (next != head) 
+		next->inp_prev = inp;
+}
+
+/*
+ * Remove a pcb from a queue.
+ */
+
+void 
+remque(struct inpcb *inp)
+{
+	struct inpcb *prev, *next;
+
+	prev = inp->inp_prev;
+	next = inp->inp_next;
+	next->inp_prev = prev;
+	prev->inp_next = next;
+}
+
+/*
+ * Allocate a pcb and insert it into a queue.
+ */
+
+struct inpcb *
+in_pcballoc(struct inpcb *head, int snd_bufsize, int rcv_bufsize)
+{
+	struct inpcb *inp;
+
+	inp = (struct inpcb *)malloc(sizeof(struct inpcb));
+	if (inp == NULL) 
+		return NULL;
+	memset((char *)inp, 0, sizeof(struct inpcb));
+	inp->inp_head = (struct inpcb *) head;
+	if (snd_bufsize > 0)
+	{
+		if((inp->inp_snd.buffer = (unsigned char *) malloc(snd_bufsize)) == NULL)
+		{
+			free(inp);
+			return NULL;
+		}
+	}
+	inp->inp_rcv_hiwat = rcv_bufsize;
+	inp->inp_snd.hiwat = snd_bufsize;
+	insque(inp, head);
+	return inp;
+}
+
+/*
+ * Remove a pcb and delete it.
+ */
+
+void 
+in_pcbdetach(struct inpcb *inp)
+{
+	remque(inp);
+	free_inp(inp);
+}
+
+/*
+ * Look for a pcb in a queue using 4-tuple.
+ */
+
+struct inpcb *
+in_pcblookup(struct inpcb *head, ADDRESS lid, short lport, ADDRESS fid, short fport, int flag)
+{
+	struct inpcb *inp;
+
+	for (inp = head->inp_next; inp != head; inp = inp->inp_next) 
+	{
+		if (inp->inp_lport != lport) 
+			continue;
+		if (inp->inp_lid != lid) 
+			continue;
+		if (inp->inp_fport == -1 && inp->inp_fid == -1 && flag == WILDCARD)
+			return inp;
+		if (inp->inp_fport != fport) 
+			continue;
+		if (inp->inp_fid != fid) 
+			continue;
+		break;
+	}
+	return inp;
+}  
+
+/*
+ * Search a pcb in a queue using connection id.
+ */
+
+struct inpcb *
+in_pcbsearch(struct inpcb *head, int con_id)
+{
+	struct inpcb *inp;
+
+	for (inp = head->inp_next; inp != head; inp = inp->inp_next) 
+	{
+		if (inp->con_id != con_id) 
+			continue;
+		break;
+	}
+	return inp;
+}
+
+/*
+ * Add length of data pointed to by content to buf.
+ */
+
+int
+fill_buf(struct inp_buf *buf, const unsigned char *content, int length)
+{
+	int len;
+	unsigned char *cur_pos;
+
+	if (length <= 0) 
+		return 0;
+	len = (int)(buf->hiwat - buf->cc);
+	if (length <= len) 
+		len = length;  /* actual length of bytes to add */
+	if (len > 0)
+	{
+		cur_pos = buf->buffer + buf->cc;
+		memcpy(cur_pos, content, len);   /* add len bytes to buffer */
+		buf->cc += (unsigned long)len;
+	}
+	return len;
+}
+
+/*
+ * Try to add data from application to send buffer.
+ * If the buffer is full, record the pointer to the
+ * data in pending buffer.
+ */  
+
+int
+append_buf(struct inpcb *inp, const unsigned char *payload, int length, ename uplayer, struct tcpstat *tcpstat, int trace_level)
+{
+	const unsigned char *tmp_ptr;
+	int len;
+
+	if (payload != NULL)
+	{
+		/* new data from the application */
+		if (inp->blocked_pkt.buffer != NULL)
+		{
+			/* there's a pending packet, can't send this one */ 
+			send tcp_to_app_data_sent{ 
+				inp->inp_lid,
+				inp->con_id,
+				0
+				} to uplayer after TCP_DELAY;
+			return 0;
+		}   
+		else
+		{
+			inp->blocked_pkt.buffer = payload;
+			inp->blocked_pkt.hiwat = length;
+			inp->blocked_pkt.cc = 0;
+		}
+	}
+
+	if (inp->blocked_pkt.buffer == NULL)
+		return 0;
+
+	/* move data from the blocked packet buffer to the send buffer */
+	tmp_ptr = inp->blocked_pkt.buffer + inp->blocked_pkt.cc;    
+	length = inp->blocked_pkt.hiwat - inp->blocked_pkt.cc;
+	len = fill_buf(&(inp->inp_snd), tmp_ptr, length);
+	inp->blocked_pkt.cc += len;
+	if (len == length)
+	{
+	       /* the pending packet has been moved to the send buffer,
+		* notify the sender 
+		*/
+		send tcp_to_app_data_sent{
+			inp->inp_lid,
+			inp->con_id,
+			inp->blocked_pkt.hiwat
+		} to uplayer after TCP_DELAY;
+		if(trace_level & TRACE_STAT)
+			tcpstat->tcps_sndappbyte += inp->blocked_pkt.hiwat;
+				
+		inp->blocked_pkt.buffer = NULL;
+		inp->blocked_pkt.cc = 0;
+		inp->blocked_pkt.hiwat = 0;
+	}
+	return len;
+}
+
+/*
+ * Delete length bytes of data from a buffer
+ */
+int 
+del_buf(struct inpcb *inp, int length, ename upperlayer, struct tcpstat *tcpstat, int trace_level)
+{
+	int len;
+	unsigned char *cur_pos;
+
+	if (length == 0) 
+		return 0;
+	len = (length <= inp->inp_snd.cc)? length : inp->inp_snd.cc;
+	cur_pos = inp->inp_snd.buffer + len; /* delete len bytes from buffer */
+	inp->inp_snd.cc -= (unsigned long)len;
+	if (inp->inp_snd.cc)
+		memcpy(inp->inp_snd.buffer, cur_pos, inp->inp_snd.cc);
+	(void)append_buf(inp, NULL, 0, upperlayer, tcpstat, trace_level);
+	return len;
+}
+
+/*
+ * Free an inp.
+ */
+void 
+free_inp(struct inpcb *inp)
+{
+	if (inp->inp_snd.buffer) 
+		free(inp->inp_snd.buffer);
+	free(inp);
+}
+

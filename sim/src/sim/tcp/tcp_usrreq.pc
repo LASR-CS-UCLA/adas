@@ -1,0 +1,347 @@
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "API.h"
+#include "in_pcb.h"
+#include "tcp_config.h"
+#include "tcp_fsm.h"
+#include "tcp_proto.h"
+#include "tcp_sim.h"
+#include "tcp_var.h"
+#include "debug.h"
+
+static struct tcpcb *tcp_usrclosed(ename, struct tcpcb *, struct tcpstat *, int);
+
+/*
+ * Prepare to accept connections.
+ */
+void
+tcp_listen(node_entry, local_id, lport, debug_file)
+    TCP_NODE *node_entry;
+    ADDRESS local_id;
+    short lport;
+    FILE *debug_file;
+{
+    struct inpcb *phead, *inp;
+    int result = 0;
+    struct tcpcb *tp;
+ 
+    phead = &(node_entry->head);
+
+    /* check whether this server already exists */ 
+    inp = (struct inpcb *) in_pcblookup(phead, local_id, lport, 0, 0, WILDCARD); 
+
+    if (inp != phead) 
+	{
+	    result = -1; /* listen failed */ 
+	} 
+    else 
+	{ 
+
+        inp =   tcp_attach( phead, local_id, lport, -1, -1);
+
+        if (inp == NULL)
+	    {
+		result = -1;  /* listen failed */
+	    } 
+	else 
+	    {
+		result = inp->con_id; /* listen succeeded */
+		tp = intotcpcb(inp);   
+		tp->t_state = TCPS_LISTEN;
+	    }
+	}
+
+    /*
+     * report status to application 
+     * result = -1, failed to set up the server port
+     * result >= 0, succeeded
+     */
+    send tcp_to_app_listen_result{ 
+	local_id, lport, result 
+	  } to  node_entry->upperlayer after TCP_DELAY; 
+}
+
+/*
+ * Do a send by putting data in output queue and
+ * possibly send more data.
+ */
+void
+tcp_send(node_entry, conn_id, payload, length, tcpstat, debug_file, driver, trace_level, stat)
+    TCP_NODE *node_entry;
+    int conn_id;
+    const unsigned char *payload;
+    int length;
+    struct tcpstat *tcpstat;
+    FILE *debug_file;
+    ename driver;
+    int trace_level;
+    ename stat;
+{
+    struct inpcb *phead, *inp;
+    struct tcpcb *tp;
+    phead = &(node_entry->head);
+
+    inp  = in_pcbsearch(phead, conn_id);
+    if (inp == phead) 
+	{
+	    /*
+	     * can't find the in_pcb of the connection
+	     */
+	    printf("TCP: no (id=%u,conn=%d) in tcp_send()\n", node_entry->id, conn_id);        
+	    return;
+	} 
+ 
+    /* 
+     * put data in the send buffer of the connection
+     * and call tcp_output to send data
+     */
+    tp = intotcpcb(inp); 
+    length = append_buf(inp, payload, length, node_entry->upperlayer, tcpstat,trace_level);
+    if (length > 0)
+	{
+        tcp_output(node_entry->upperlayer, node_entry->downlayer, tp, node_entry->tcp_now, tcpstat, debug_file, driver, trace_level, stat);
+	}
+}
+
+/*
+ * Common subroutine to open a TCP connection to remote host specified
+ * by foreign_id.  
+ * Initialize connection parameters and enter SYN-SENT state.
+ */
+void
+tcp_connect(node_entry, local_id, lport, foreign_id, fport, traffic_type, tcpstat, debug_file, driver, trace_level,
+stat)
+    TCP_NODE *node_entry;
+    ADDRESS local_id;
+    short lport;
+    ADDRESS foreign_id;
+    short fport;
+    int traffic_type;
+    struct tcpstat *tcpstat;
+    FILE *debug_file;
+    ename driver;
+    int trace_level;
+    ename stat;
+{
+
+    struct inpcb *phead, *inp;
+    int result = 0;
+    struct tcpcb *tp;
+
+    tp = NULL;
+
+    phead = &(node_entry->head);
+
+    /* check whether this connection already exists */ 
+    inp = (struct inpcb *) in_pcblookup(phead, local_id, lport, foreign_id, fport, NO_WILDCARD); 
+
+    if (inp != phead) 
+	{
+	    /* connection already exists */
+            result = -1; 
+	} 
+    else 
+	{ 
+                                          
+	    /* create inpcb and tcpcb for this connection */ 
+	    inp  = tcp_attach(phead, local_id, lport, foreign_id, fport);
+
+	    if (inp == NULL) 
+		{
+		    /* can't create inpcb and tcpcb */
+		    result = -1;  
+		} 
+	    else 
+		{
+		    inp->traffic_type = traffic_type;
+		    tp = intotcpcb(inp);
+
+		    tp->t_template = (struct tcpiphdr *) tcp_template(tp);
+		    if (tp->t_template == 0) 
+			{
+			    /* can't allocate template */
+			    free(tp);
+			    inp->inp_ppcb = 0;
+			    in_pcbdetach(inp);
+            
+			    result = -1;
+			}
+		}
+	}
+    
+    if (result == -1) 
+	{
+	    /*
+	     * report failure to application and stop processing
+	     * this message 
+	     */
+        send tcp_to_app_opened{
+	    ACTIVE_OPEN, local_id, lport, foreign_id, fport, result 
+	      } to node_entry->upperlayer after TCP_DELAY;
+
+        return;
+	}
+    /*
+     * Set receiving window scale.
+     * Enter SYN_SENT state.
+     * Start keepalive timer and seed output sequence space.
+     * Send initial segment on connection.
+     */
+    while ((tp->request_r_scale < TCP_MAX_WINSHIFT) && ((TCP_MAXWIN << tp->request_r_scale) < inp->inp_rcv_hiwat))
+	tp->request_r_scale++;
+
+    tp->t_state = TCPS_SYN_SENT;
+    tp->t_timer[TCPT_KEEP] = TCPTV_KEEP_INIT;
+
+    if(trace_level & TRACE_STAT)
+	tcpstat->tcps_connattempt++;
+
+    tp->iss = node_entry->tcp_iss;
+    node_entry->tcp_iss += TCP_ISSINCR/2;
+    tcp_sendseqinit(tp);
+    
+    tcp_output(node_entry->upperlayer, node_entry->downlayer, tp, node_entry->tcp_now, tcpstat, debug_file, driver,trace_level, stat);
+
+    inp->usrreq = OPEN; 
+}
+
+/*
+ * Attach TCP protocol, allocating
+ * internet protocol control block, tcp control block,
+ * buffer space, initialize connection state to CLOSED. 
+ */
+struct inpcb *
+tcp_attach(head, lid, lport, fid, fport)
+    struct  inpcb *head;
+    int lid, fid;
+    short lport, fport;
+{
+    struct inpcb *inp;
+    register struct tcpcb *tp;
+
+    /*
+     * Create inpcb and fill in connection information
+     */
+    if ((fid == -1) && (fport == -1)) 	
+	{ 
+	    /* pcb for listening port */
+	    inp = in_pcballoc(head, 0, 0); 
+	} 
+    else 
+	{
+	    /* pcb for connections */ 
+	    inp = in_pcballoc(head, TCP_SENDSPACE, TCP_RECVSPACE);;
+	}
+    if (inp == NULL)
+        return (inp);
+    inp->inp_lid = lid;
+    inp->inp_lport = lport;
+    inp->inp_fid = fid;
+    inp->inp_fport = fport;
+    inp->con_id = get_conid(head);
+
+    /* create a tcpcb */
+    tp = tcp_newtcpcb(inp);
+
+    if (tp == 0)
+	{
+	    in_pcbdetach(inp);
+	    return (NULL);
+	}
+    tp->t_state = TCPS_CLOSED;
+    return (inp);
+}
+
+/*
+ * Initiate (or continue) disconnect.
+ * If embryonic state, just send reset (once).
+ * Otherwise, switch states based on user close, and
+ * send segment to peer (with FIN).
+ */
+void
+tcp_disconnect(node_entry, conn_id, tcpstat, debug_file, driver, trace_level, stat)
+    TCP_NODE *node_entry;
+    int conn_id;
+    struct tcpstat *tcpstat;
+    FILE *debug_file;
+    ename driver;
+    int trace_level;
+    ename stat;
+{
+    struct inpcb *phead, *inp;
+    struct tcpcb *tp;
+
+    phead = &(node_entry->head);
+
+    inp  = in_pcbsearch(phead, conn_id);
+    if (inp == phead) 
+	{
+	    /*
+	     * can't find the in_pcb of the connection
+	     */
+	    printf("TCP: no (id=%u,conn=%d) in tcp_disconnect()\n", node_entry->id, conn_id);
+	    return;
+	}
+
+    inp->usrreq = CLOSE;
+
+    tp = intotcpcb(inp);
+    if (tp->t_state < TCPS_ESTABLISHED)
+        tp = tcp_close(node_entry->upperlayer, tp, tcpstat, trace_level);
+    else 
+	{
+	    tp = tcp_usrclosed(node_entry->upperlayer, tp, tcpstat, trace_level);
+	    if (tp)
+		tcp_output(node_entry->upperlayer, node_entry->downlayer, tp, node_entry->tcp_now, tcpstat,debug_file, driver, trace_level, stat);
+	}
+}
+
+/*
+ * User issued close, and wish to trail through shutdown states:
+ * if never received SYN, just forget it.  If got a SYN from peer,
+ * but haven't sent FIN, then go to FIN_WAIT_1 state to send peer a FIN.
+ * If already got a FIN from peer, then almost done; go to LAST_ACK
+ * state.  In all other cases, have already sent FIN to peer, 
+ * and just have to play tedious game waiting
+ * for peer to send FIN or not respond to keep-alives, etc.
+ * We can let the user exit from the close as soon as the FIN is acked.
+ */
+static struct tcpcb *
+tcp_usrclosed(upperlayer, tp, tcpstat, trace_level)
+    ename upperlayer;
+    register struct tcpcb *tp;
+    struct tcpstat *tcpstat;
+    int trace_level;
+{
+    switch (tp->t_state) 
+	{
+	    
+	case TCPS_CLOSED:
+	case TCPS_LISTEN:
+            tp->t_state = TCPS_CLOSED;
+            tp = tcp_close(upperlayer, tp, tcpstat, trace_level);
+            break;
+
+	case TCPS_SYN_SENT:
+	case TCPS_SYN_RECEIVED:
+            tp->t_flags |= TF_NEEDFIN;
+            break;
+
+	case TCPS_ESTABLISHED:
+            tp->t_state = TCPS_FIN_WAIT_1;
+            break;
+
+	case TCPS_CLOSE_WAIT:
+            tp->t_state = TCPS_LAST_ACK;
+            break;
+	}
+    if (tp && tp->t_state >= TCPS_FIN_WAIT_2) 
+	{
+	    /* To prevent the connection hanging in FIN_WAIT_2 forever. */
+	    if (tp->t_state == TCPS_FIN_WAIT_2)
+		tp->t_timer[TCPT_2MSL] = TCPTV_MAXIDLE;
+	}
+    return (tp);
+}
+

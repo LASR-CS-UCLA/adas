@@ -1,0 +1,339 @@
+#include <stdio.h>
+#include <stdlib.h>
+ 
+#include "API.h"
+#include "in_pcb.h"
+#include "ip.h"
+#include "tcp.h"
+#include "tcpip.h"
+#include "tcp_config.h"
+#include "tcp_fsm.h"
+#include "tcp_proto.h"
+#include "tcp_seq.h"
+#include "tcp_timer.h"
+#include "tcp_var.h"
+#include "debug.h"
+
+static struct tcpcb *tcp_timers(ename, ename, struct tcpcb *, int, unsigned long, struct tcpstat *, FILE *, ename, int trace_level, ename);
+
+/*
+ * Fast timeout routine for processing delayed acks
+ */
+void
+tcp_fasttimo(upperlayer, downlayer, head, tcp_now, tcpstat, debug_file, driver, trace_level, statistics)
+    ename upperlayer, downlayer;
+    struct inpcb *head;
+    unsigned long tcp_now;
+    struct tcpstat *tcpstat;
+    FILE *debug_file;
+    ename driver;
+    int trace_level;
+    ename statistics;
+{
+    register struct inpcb *inp;
+    register struct tcpcb *tp;
+
+    inp = head->inp_next;
+    if (inp) 
+	{
+	    for (; inp != head; inp = inp->inp_next) 
+		{
+		    if ((tp = (struct tcpcb *) inp->inp_ppcb) && (tp->t_flags & TF_DELACK)) 
+			{               
+			    tp->t_flags &= ~TF_DELACK;
+			    tp->t_flags |= TF_ACKNOW;
+			    if(trace_level & TRACE_STAT)
+				tcpstat->tcps_delack++;
+	
+			    tcp_output(upperlayer, downlayer, tp, tcp_now, tcpstat, debug_file, driver, trace_level, statistics);
+			}
+		}
+	}
+}   
+
+
+/*
+ * Tcp protocol timeout routine called every 500 ms.
+ * Updates the timers in all active tcb's and
+ * causes finite state machine actions if timers expire.
+ */
+void
+tcp_slowtimo(upperlayer, downlayer, head, tcp_iss, tcp_now, tcpstat, debug_file, driver, trace_level,statistics)
+    ename upperlayer, downlayer;
+    struct inpcb *head;
+    unsigned long *tcp_iss, *tcp_now;
+    struct tcpstat *tcpstat;
+    FILE *debug_file;
+    ename driver;
+    int trace_level;
+    ename statistics;
+{
+    register struct inpcb *ip, *ipnxt;
+    register struct tcpcb *tp;
+    register int i;
+
+    ip = head->inp_next;
+    if (ip == NULL) 
+	{
+	    return;
+	}
+    /*
+     * Search through inpcb's and update active timers.
+     */
+    for (; ip != head; ip = ipnxt) 
+	{
+	    ipnxt = ip->inp_next;
+	    tp = intotcpcb(ip);
+	    if (tp == 0 || tp->t_state == TCPS_LISTEN)
+		continue;
+	    for (i = 0; i < TCPT_NTIMERS; i++) 	
+		{
+		    if (tp->t_timer[i] && --tp->t_timer[i] == 0) 
+			{
+			    (void) tcp_timers(upperlayer, downlayer, tp, i, *tcp_now, tcpstat, debug_file, driver,trace_level, statistics);
+			    if (ipnxt->inp_prev != ip)
+				goto tpgone;
+			}
+		}
+	    tp->t_idle++;
+	    tp->t_duration++;
+	    if (tp->t_rtt)
+		tp->t_rtt++;
+tpgone:
+	    ;
+	}
+    *tcp_iss += TCP_ISSINCR/PR_SLOWHZ;      /* increment iss */
+    (*tcp_now) ++;                  /* for timestamps */
+}
+
+    
+/*
+ * Cancel all timers for TCP tp.
+ */
+void
+tcp_canceltimers(tp)
+    struct tcpcb *tp;
+{
+    register int i;
+
+    for (i = 0; i < TCPT_NTIMERS; i++)
+    {
+        tp->t_timer[i] = 0;
+    }
+}
+
+/*
+ * TCP timer processing.
+ */
+static struct tcpcb *
+tcp_timers(upperlayer, downlayer, tp, timer, tcp_now, tcpstat, debug_file, driver, trace_level, statistics)
+    ename upperlayer, downlayer;
+    register struct tcpcb *tp;
+    int timer;
+    unsigned long tcp_now;
+    struct tcpstat *tcpstat;
+    FILE *debug_file;
+    ename driver;
+    int trace_level;
+    ename statistics;
+{
+    register int rexmt;
+
+    switch (timer) 
+	{
+
+	    /*
+	     * 2 MSL timeout in shutdown went off.  If we're closed but
+	     * still waiting for peer to close and connection has been idle
+	     * too long, or if 2MSL time is up from TIME_WAIT, delete connection
+	     * control block.  Otherwise, check again in a bit.
+	     */
+	case TCPT_2MSL:
+	    if (tp->t_state != TCPS_TIME_WAIT && tp->t_idle <= TCPTV_MAXIDLE)
+		tp->t_timer[TCPT_2MSL] = TCPTV_KEEPINTVL;
+	    else
+		tp = tcp_close(upperlayer, tp, tcpstat, trace_level);
+	    break;
+
+	    /*
+	     * Retransmission timer went off.  Message has not
+	     * been acked within retransmit interval.  Back off
+	     * to a longer retransmit interval and retransmit one segment.
+	     */
+	case TCPT_REXMT:
+	    if (++tp->t_rxtshift > TCP_MAXRXTSHIFT) 
+		{
+		    tp->t_rxtshift = TCP_MAXRXTSHIFT;
+		    if(trace_level & TRACE_STAT) 
+			tcpstat->tcps_timeoutdrop++;
+
+		    tp = tcp_drop(upperlayer, downlayer, tp, tcp_now, tcpstat, debug_file, driver, trace_level,statistics);
+		    break;
+		}	
+	    if(trace_level & TRACE_STAT)
+		tcpstat->tcps_rexmttimeo++;
+
+	    rexmt = TCP_REXMTVAL(tp) * tcp_backoff[tp->t_rxtshift];
+
+	    TCPT_RANGESET(tp->t_rxtcur, rexmt, tp->t_rttmin, TCPTV_REXMTMAX);
+	    tp->t_timer[TCPT_REXMT] = tp->t_rxtcur;
+	    /*
+	     * If we backed off this far,
+	     * our srtt estimate is probably bogus.  Clobber it
+	     * so we'll take the next rtt measurement as our srtt;
+	     * move the current srtt into rttvar to keep the current
+	     * retransmit times until then.
+	     */
+	    if (tp->t_rxtshift > TCP_MAXRXTSHIFT / 4) 
+		{
+		    tp->t_rttvar += (tp->t_srtt >> TCP_RTT_SHIFT);
+		    tp->t_srtt = 0;
+		}
+	    tp->snd_nxt = tp->snd_una;
+	    /*
+	     * Force a segment to be sent.
+	     */
+	    tp->t_flags |= TF_ACKNOW;
+	    /*
+	     * If timing a segment in this window, stop the timer.
+	     * The retransmitted segment shouldn't be timed. 
+	     */
+	    tp->t_rtt = 0;
+	    /*
+	     * Close the congestion window down to one segment
+	     * (we'll open it by one segment for each ack we get).
+	     * Since we probably have a window's worth of unacked
+	     * data accumulated, this "slow start" keeps us from
+	     * dumping all that data as back-to-back packets (which
+	     * might overwhelm an intermediate gateway).
+	     *
+	     * There are two phases to the opening: Initially we
+	     * open by one mss on each ack.  This makes the window
+	     * size increase exponentially with time.  If the
+	     * window is larger than the path can handle, this
+	     * exponential growth results in dropped packet(s)
+	     * almost immediately.  To get more time between
+	     * drops but still "push" the network to take advantage
+	     * of improving conditions, we switch from exponential
+	     * to linear window opening at some threshhold size.
+	     * For a threshhold, we use half the current window
+	     * size, truncated to a multiple of the mss.
+	     *
+	     * (the minimum cwnd that will give us exponential
+	     * growth is 2 mss.  We don't allow the threshhold
+	     * to go below this.)
+	     */
+	    {
+		unsigned int win;
+		win = min(tp->snd_wnd, tp->snd_cwnd) / 2 / tp->t_maxseg;
+		if (win < 2)
+		    win = 2;
+		tp->snd_cwnd = tp->t_maxseg;
+		tp->snd_ssthresh = win * tp->t_maxseg;
+		if(trace_level & TCP_WIN_TRACE)
+		    print_tcp_win(debug_file, tp, "TCP_retx_timeo");
+		tp->t_dupacks = 0;
+	    }
+	    tcp_output(upperlayer, downlayer, tp, tcp_now, tcpstat, debug_file, driver, trace_level, statistics);
+	    break;
+
+	    /*
+	     * Persistance timer into zero window.
+	     * Force a byte to be output, if possible.
+	     */
+	case TCPT_PERSIST:
+	    if(trace_level & TRACE_STAT)
+		tcpstat->tcps_persisttimeo++;
+
+	    /*
+	     * Hack: if the peer is dead/unreachable, we do not
+	     * time out if the window is closed.  After a full
+	     * backoff, drop the connection if the idle time
+	     * (no responses to probes) reaches the maximum
+	     * backoff that we would use if retransmitting.
+	     */
+	    if (tp->t_rxtshift == TCP_MAXRXTSHIFT) 
+		{
+		    unsigned long maxidle = TCP_REXMTVAL(tp);
+		    if (maxidle < tp->t_rttmin)
+			maxidle = tp->t_rttmin;
+		    maxidle *= tcp_totbackoff;
+		    if (tp->t_idle >= TCPTV_KEEP_IDLE || tp->t_idle >= maxidle) 
+			{
+			    if(trace_level & TRACE_STAT)
+				tcpstat->tcps_persistdrop++;
+
+			    tp = tcp_drop(upperlayer, downlayer, tp, tcp_now, tcpstat, debug_file, driver,trace_level, statistics);
+			    break;
+			}
+		}
+	    tcp_setpersist(tp);
+	    tp->t_force = 1;
+	    printf("OUTPUT 12");        
+	    tcp_output(upperlayer, downlayer, tp, tcp_now, tcpstat, debug_file, driver, trace_level, statistics);
+	    tp->t_force = 0;
+	    break;
+
+	    /*
+	     * Keep-alive timer went off; send something
+	     * or drop connection if idle for too long.
+	     */
+	case TCPT_KEEP:
+	    if(trace_level & TRACE_STAT)
+		tcpstat->tcps_keeptimeo++;
+
+	    if (tp->t_state < TCPS_ESTABLISHED)
+		goto dropit;
+	    if (IS_ALWAYS_KEEPALIVE && tp->t_state <= TCPS_CLOSING) 
+		{
+
+		    /*
+		     * If the connection has been idle for more than the sum of
+		     * TCPTV_KEEP_IDLE (set to 2 hours) and TCPTV_MAXIDLE
+		     * (set to the total time taken to send all the probes),
+		     * it's time to drop the connection.
+		     */  
+            if (tp->t_idle >= TCPTV_KEEP_IDLE + TCPTV_MAXIDLE)
+                goto dropit;
+            /*
+             * Send a packet designed to force a response
+             * if the peer is up and reachable:
+             * either an ACK if the connection is still alive,
+             * or an RST if the peer has closed the connection
+             * due to timeout or reboot.
+             * Using sequence number tp->snd_una-1
+             * causes the transmitted zero-length segment
+             * to lie outside the receive window;
+             * by the protocol spec, this requires the
+             * correspondent TCP to respond.
+             */
+	    if(trace_level & TRACE_STAT)
+		tcpstat->tcps_keepprobe++;
+
+            tcp_respond(downlayer, tp, tp->t_template, 0, tp->rcv_nxt, tp->snd_una - 1, 0, tcpstat, trace_level);
+            tp->t_timer[TCPT_KEEP] = TCPTV_KEEPINTVL;
+		} 
+	    else 
+		{
+		    /*
+		     * If the option IS_ALWAYS_KEEPALIVE is set to 0
+		     * or the connection state is greater than TCPS_CLOSING,
+		     * reset the keepalive timer to TCPTV_KEEP_IDLE.
+		     */ 	 
+		    tp->t_timer[TCPT_KEEP] = TCPTV_KEEP_IDLE;
+		} 	
+	    break;
+    dropit:
+	    if(trace_level & TRACE_STAT) 
+		/*
+		 * Note that this counter counts connection drops due to
+		 * failure in connection establishment and the keepalive
+		 * timer timeouts
+		 */ 
+		tcpstat->tcps_keepdrops++;
+				
+	    tp = tcp_drop(upperlayer, downlayer, tp, tcp_now, tcpstat, debug_file, driver, trace_level, statistics);
+	    break;
+	}
+    return (tp);
+}

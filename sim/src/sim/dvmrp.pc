@@ -1,0 +1,1353 @@
+/* -*-  Mode:C++; c-basic-offset:2; tab-width:2; indent-tabs-mode:t -*- */
+
+/************************************************************************
+ * This file implemeents the entity that holds multicast routing info   *
+ ************************************************************************/
+#include	<stdlib.h>
+#include	<stdio.h>
+#include	<strings.h>
+#include	<string.h>
+#include	<assert.h>
+#include	"API.h"
+#include	"messages.h"
+#include	"dvmrp.h"
+#include	"ripvars.h"
+
+GS_ENTRY *FindGSEntry(ADDRESS group, ADDRESS source, GS_ENTRY *initentry);
+int AcceptPrune(FILE *out, message PruneMsg *prmsg, NODE_ENTRY *ndentry,
+ename channel, int trace_level);
+void AcceptMulticastRouteQuery(FILE *out, message multicast_route_query *,
+NODE_ENTRY *, int trace_level);
+int SendPruneIfNecessary(FILE *out, GS_ENTRY *pentry, NODE_ENTRY *ndentry,
+ename channel, int trace_level);
+int AcceptPruneTimeout(FILE *out, message PruneTimeout *, NODE_ENTRY *,
+int trace_level);
+int AddLocalClient(FILE *out, message JoinMsg *, NODE_ENTRY *, ename channel,
+int trace_level);
+int LeaveGroup(FILE *out, message LeaveMsg *, NODE_ENTRY *, ename channel,
+int trace_level);
+int AcceptGraft(FILE *out, message GraftMsg *, NODE_ENTRY *, ename channel,
+int trace_level);
+int AcceptGraftTimeout(FILE *out, message GraftTimeout *, NODE_ENTRY *,
+ename channel, int trace_level);
+int AcceptGraftAck(FILE *out, message GraftAckMsg *, NODE_ENTRY *, int trace_level);
+int AcceptGroupSrcInfo(FILE *out, message GroupSrcInfo *gsmsg, NODE_ENTRY *ndentry,
+ename channel, int trace_level);
+int SendPruneMsg(FILE *out, ADDRESS source, ADDRESS dest, ADDRESS group,
+ADDRESS srcprune, clocktype timeval, ename des, int trace_level);
+int SendGraftMsg(FILE *out, ADDRESS source, ADDRESS dest, ADDRESS group,
+ADDRESS srcgraft, ename des, clocktype seqnum, ename des2, int cost2, int trace_level);
+int SendPruneTimeout(FILE *out, ADDRESS group, ADDRESS srcprune, ADDRESS dest,
+ADDRESS downrouter, clocktype seqnum, ename des, int cost, int trace_level);
+int SendGraftAckMsg(FILE *out, ADDRESS source, ADDRESS dest,ADDRESS group,
+ADDRESS srcgraft, ename des,int trace_level);
+
+// Mobility Extensions
+void 	AcceptRRequest_FA (FILE *out, message ReRouteMsg rr_msg,NODE_ENTRY *nentry, ename channel);
+void 	AcceptRRequest_HA (FILE *out, message ReRouteMsg rr_msg,NODE_ENTRY *nentry, ename channel);
+void 	AcceptRRequest_MH (FILE *out, message ReRouteMsg rr_msg,NODE_ENTRY *nentry, int nodenum);
+
+// Entity that holds multicast routing info
+entity DVMRP(ename creator, int idnum, int trace_level)
+{
+  int node_count, NumNodes;
+  NODE_ENTRY nodes[MAX_NODE_PER_ENTITY];
+  int i, top_over_tag;
+  ename	channel, client;
+  int index, cost, costs[MAX_INTERFACE_NUM];
+  ADDRESS nexthop, interfaces[MAX_INTERFACE_NUM];
+  RT_LIST *templist;
+  FILE *out = NULL;
+  int lastRefreshInterval=0;
+
+  char fname[64];
+  char node_id[10];
+  char user_id[20];
+
+  // zero out routing tables
+  for(i=0;i<MAX_NODE_PER_ENTITY;i++)
+      nodes[i].rtable=0;
+
+  // receive node assignment from driver
+  for (node_count = 0, top_over_tag = 0; top_over_tag == 0;)
+  {
+    receive( node_to_create tmp_node )
+    {
+      // initialize node table
+      nodes[node_count].node_id = tmp_node.node_id;
+      nodes[node_count].domain_id = tmp_node.domain_id;
+      nodes[node_count].node_type = tmp_node.node_type;
+      node_count ++;
+    }
+    or receive ( top_over to1 )
+    {
+      top_over_tag = 1;
+    }
+  }
+
+  if ( node_count >  MAX_NODE_PER_ENTITY )
+  {
+    fprintf(stderr,"DVMRP %d: Can't simulate %d nodes in this partition\n", idnum, node_count);
+    exit( -1 );
+  }
+
+  // receive local communication topology from driver
+  for (top_over_tag = 0; top_over_tag == 0;)
+  {
+    receive(local_entity le1)
+    {
+      switch (le1.proto_id)
+      {
+	case IPPROTO_CHANNEL:
+	  channel = le1.entity_name;
+	  break;
+      }
+    }
+    or receive( top_over to1 )
+    {
+      top_over_tag = 1;
+    }
+  }
+
+  // receive routing table entries
+  for (top_over_tag = 0; top_over_tag == 0;)
+  {
+    receive (add_routing_entry are1)
+    {
+      ROUTING_ENTRY rentry[MAX_NODE_NUMBER];
+      memcpy(rentry, are1.rentry, are1.NumNodes * sizeof (ROUTING_ENTRY));
+      NumNodes = are1.NumNodes;
+      add_rentry_to_table(nodes, node_count, are1.ThisRouter,rentry,are1.NumNodes );
+      index = retrieve_dvmrp_node_table( nodes, node_count, are1.ThisRouter);
+      nodes[index].rtsize = NumNodes;
+
+    }
+    or receive (top_over to1)
+    {
+      top_over_tag = 1;
+    }
+  }
+  // receive down-routers and add to routing table entries
+  for (top_over_tag = 0; top_over_tag == 0;)
+  {
+    receive (add_down_router adr1)
+    {
+      //add_downrouter_to_table(nodes,node_count,adr1.ThisRouter,adr1.source, adr1.DownRouter );
+    }
+    or receive (top_over to1)
+    {
+      top_over_tag = 1;
+    }
+  }
+  receive (topology_request tq)
+  {
+    create_topology_reply(tq.entity_name, nodes, node_count, NumNodes);
+  }
+
+  send ready{} to creator;
+
+  receive (start_sim ss);
+
+  while (1)
+  {
+    receive (packet_from_channel pkt)
+    {
+      MessageType mt;
+      index = retrieve_dvmrp_node_table( nodes, node_count, pkt.my_id);
+      memcpy(&mt, pkt.payload, sizeof(MessageType));
+
+      switch (mt)
+      {
+	case Prune:
+	{
+	  message PruneMsg prunemsg;
+	  assert( pkt.size ==	sizeof(MessageType)+ 4*sizeof(ADDRESS)+ sizeof(clocktype));
+	  memcpy(&(prunemsg.source),&(pkt.payload[sizeof(MessageType)]), pkt.size - sizeof(MessageType));
+	  AcceptPrune(out, &prunemsg, &(nodes[index]), channel, trace_level);
+	}
+	  break;
+	case Graft:
+	{
+	  message GraftMsg graftmsg;
+	  assert( pkt.size == sizeof(MessageType)+ 4*sizeof(ADDRESS));
+	  memcpy(&(graftmsg.source), &(pkt.payload[sizeof(MessageType)]), pkt.size - sizeof(MessageType));
+	  AcceptGraft(out, &graftmsg, &(nodes[index]), channel, trace_level);
+	}
+	  break;
+	case GraftAck:
+	{
+	  message GraftAckMsg ackmsg;
+	  assert(pkt.size == sizeof(MessageType)+ 4*sizeof(ADDRESS));
+	  memcpy(&(ackmsg.source), &(pkt.payload[sizeof(MessageType)]), pkt.size - sizeof(MessageType));
+	  AcceptGraftAck(out, &ackmsg, &(nodes[index]), trace_level);
+	}
+	  break;
+#ifdef TUNNEL
+	case ReRoute:
+	{
+	  message ReRouteMsg rr_msg;
+	  assert(pkt.size == sizeof(MessageType)+3*sizeof(ADDRESS)+sizeof(int));
+	  memcpy((char *)&(rr_msg.ha), (char *)&(pkt.payload[sizeof(MessageType)]), (3*sizeof(ADDRESS)+sizeof(int)));
+
+	  if (rr_msg.fa == nodes[index].node_id)
+	  {
+	    // This is the FA
+	    AcceptRRequest_FA(out, rr_msg, &(nodes[index]), channel);
+	  }
+	  else if(rr_msg.ha == nodes[index].node_id)
+	  {
+	    AcceptRRequest_HA(out, rr_msg, &(nodes[index]), channel);
+	  }
+	  else if(rr_msg.mh == nodes[index].node_id)
+	  {
+	    AcceptRRequest_MH(out, rr_msg, &(nodes[index]), NumNodes);
+	  }
+	}
+	  break;
+#endif
+	default:
+	  break;
+      }
+    }
+    or receive (PruneTimeout ptmsg)
+    {
+      message PruneTimeout timemsg = ptmsg;
+      index = retrieve_dvmrp_node_table( nodes, node_count, timemsg.dest);
+      AcceptPruneTimeout(out, &timemsg, &(nodes[index]), trace_level);
+    }
+    or receive (JoinMsg jnmsg)
+    {
+      message JoinMsg joinmsg = jnmsg;
+      index = retrieve_dvmrp_node_table( nodes, node_count,joinmsg.my_addr);
+      AddLocalClient(out, &joinmsg, &(nodes[index]), channel, trace_level);
+    }
+    or receive (LeaveMsg lvmsg)
+    {
+      message LeaveMsg leavemsg = lvmsg;
+      index = retrieve_dvmrp_node_table( nodes, node_count, leavemsg.my_addr);
+      LeaveGroup(out, &leavemsg, &(nodes[index]), channel, trace_level);
+    }
+    or receive (GraftTimeout gtmsg)
+    {
+      message GraftTimeout timemsg = gtmsg;
+
+      index = retrieve_dvmrp_node_table( nodes, node_count, timemsg.dest);
+      AcceptGraftTimeout(out, &timemsg, &(nodes[index]), channel, trace_level);
+    }
+    or receive (unicast_route_query urq)
+    {
+      message unicast_route_query unicastquery = urq;
+      index = retrieve_dvmrp_node_table( nodes, node_count, unicastquery.source);
+      AcceptUnicastRouteQuery(out, &unicastquery, &(nodes[index]), trace_level);
+    }
+    or receive (multicast_route_query mrq)
+    {
+      message multicast_route_query multicastquery = mrq;
+      index = retrieve_dvmrp_node_table( nodes, node_count,multicastquery.my_id);
+      AcceptMulticastRouteQuery(out, &multicastquery, &(nodes[index]), trace_level);
+    }
+    or receive (GroupSrcInfo msg)
+    {
+      message GroupSrcInfo gsmsg = msg;
+      index = retrieve_dvmrp_node_table( nodes, node_count, gsmsg.my_id);
+      AcceptGroupSrcInfo( out, &gsmsg, &(nodes[index]), channel, trace_level);
+    }
+    or receive (Terminate tt)
+    {
+      break;
+    }
+  }
+}
+
+
+/*
+ * AcceptUnicastRouteQuery:
+ *    replies with the next hop router for a given destination
+ */
+
+void AcceptUnicastRouteQuery(FILE *out, message unicast_route_query *msg,
+NODE_ENTRY *ndentry, int trace_level)
+{
+  ADDRESS nexthop;
+  ADDRESS out_if;
+  ADDRESS egress_router;
+  int cost;
+  int flags;
+
+  out_if = ndentry->rtable[msg->destination].out_if;
+
+  nexthop = ndentry->rtable[msg->destination].next_router;
+  cost 	= ndentry->rtable[msg->destination].cost;
+  flags   = ndentry->rtable[msg->destination].flags;
+  egress_router = ndentry->rtable[msg->destination].egress_router;
+
+#ifdef TUNNEL
+  if (flags == ROUTE_TUNNEL)
+    out_if = ndentry->rtable[msg->destination].out_if;
+#endif
+  send unicast_route{
+    msg->source, msg->destination, nexthop, cost,flags, out_if, egress_router
+    } to msg->entity_name;
+}
+
+
+/*
+ * AcceptMulticastRouteQuery:
+ *    replies with all next hop routers for a given destination
+ */
+void AcceptMulticastRouteQuery(FILE *out, message multicast_route_query *msg,
+NODE_ENTRY *ndentry, int trace_level)
+{
+  message multicast_route reply_pkt;
+  GS_ENTRY *pentry;
+  PN_LIST *tmp;
+  RT_LIST *downrouters;
+
+  pentry = FindGSEntry(msg->destination, msg->source, ndentry->ptable);
+
+  memcpy(&(reply_pkt.my_id), &(msg->my_id), 3*sizeof(ADDRESS));
+  reply_pkt.num_interface = 0;
+
+  if (ndentry->llist != NULL)
+  {
+    reply_pkt.out_interface[reply_pkt.num_interface] = ndentry->node_id;
+    reply_pkt.num_interface ++;
+  }
+
+  if (pentry == NULL)
+  {
+    downrouters = ndentry->rtable[msg->source].down_routers;
+    while (downrouters != NULL)
+    {
+      if (reply_pkt.num_interface == MAX_INTERFACE_NUM)
+      {
+	fprintf(stderr,"DVMRP: too many interfaces for node %u\n", ndentry->node_id);
+	exit(-1);
+      }
+      reply_pkt.out_interface[reply_pkt.num_interface]= downrouters->addr;
+      reply_pkt.cost[reply_pkt.num_interface]= ndentry->rtable[downrouters->addr].cost;
+      reply_pkt.num_interface++;
+      downrouters = downrouters->next;
+    }
+  }
+  else
+  {
+    tmp = pentry->prunelist;
+    while (tmp != NULL)
+    {
+      if (tmp->state == RECEIVING)
+      {
+	if (reply_pkt.num_interface == MAX_INTERFACE_NUM)
+	{
+	  printf("DVMRP: too many interfaces for node %u\n", ndentry->node_id);
+	  exit(-1);
+	}
+	reply_pkt.out_interface[reply_pkt.num_interface]= tmp->addr;
+	reply_pkt.cost[reply_pkt.num_interface]= ndentry->rtable[tmp->addr].cost;
+	reply_pkt.num_interface++;
+      }
+      tmp = tmp->next;
+    }
+  }
+  send reply_pkt to msg->entity_name;
+}
+
+/*
+ * AcceptPrune:
+ *    Router just recieved a prune message.
+ *    Perform the necessary actions.
+ */
+int AcceptPrune(FILE *out, message PruneMsg *prmsg, NODE_ENTRY *ndentry,
+ename channel, int trace_level)
+{
+  GS_ENTRY *pentry = FindGSEntry(prmsg->group, prmsg->srcprune, ndentry->ptable);
+
+  // If pentry is NULL, than we could not find any information for this
+  // (group, source) pair.
+
+  if (pentry == NULL)
+    return FAILURE;
+
+  // If the whole (group, source) entry has been already pruned, we don't need to do anything.
+  else if (pentry->mystate == PRUNED)
+    return SUCCESS;
+
+  // Check to make sure that this router is a dependent downstream
+  // router for this specific source.
+ else if (IsDependentRouter(prmsg->srcprune, prmsg->source, ndentry) == FAILURE)
+    return FAILURE;
+  else
+  {
+    // Try to find entry for this particular downstream router.
+    PN_LIST *pnlist = FindPnList(prmsg->source, pentry->prunelist);
+
+    // Found entry. Prune it.
+    if (pnlist != NULL)
+    {
+      pnlist->state = PRUNED;
+      pnlist->pruneseq = simclock();
+      pnlist->prunetime = prmsg->timeval;
+      SendPruneTimeout(out, prmsg->group, prmsg->srcprune, ndentry->node_id,
+      prmsg->source, pnlist->pruneseq, self,(int) pnlist->prunetime, trace_level);
+    }
+    // Did not find entry. Create new entry and prune it.
+    else
+    {
+      PN_LIST *newpn = (PN_LIST *) malloc(sizeof(PN_LIST));
+      newpn->addr = prmsg->source;
+      newpn->pruneseq = simclock();
+      newpn->prunetime = prmsg->timeval;
+      newpn->state = PRUNED;
+      newpn->next = pentry->prunelist;
+      pentry->prunelist = newpn;
+      SendPruneTimeout(out, prmsg->group, prmsg->srcprune, ndentry->node_id,
+      prmsg->source, newpn->pruneseq, self,(int) newpn->prunetime, trace_level);
+    }
+    SendPruneIfNecessary(out, pentry, ndentry, channel, trace_level);
+    return SUCCESS;
+  }
+}
+
+/*
+ * IsDependentRouter:
+ *    Find out if downrouter is dependent on us for receiving messages from source.
+ */
+int IsDependentRouter(ADDRESS source, ADDRESS downrouter, NODE_ENTRY *ndentry)
+{
+  RT_LIST *downrouters = ndentry->rtable[source].down_routers;
+
+  while (downrouters)
+  {
+    if (downrouters->addr == downrouter)
+      return SUCCESS;
+    downrouters = downrouters->next;
+  }
+  return FAILURE;
+}
+
+/*
+ * SendPruneIfNecessary
+ */
+int SendPruneIfNecessary(FILE *out, GS_ENTRY *pentry, NODE_ENTRY *ndentry,
+ename channel, int trace_level)
+{
+  PN_LIST *templist;
+  ADDRESS uprouter;
+  LOCAL_LIST *llist;
+
+  clocktype localmin;
+  clocktype globalmin;
+
+  // Make sure that we are not in already pruned state
+  assert(pentry->mystate != PRUNED);
+
+  llist = ndentry->llist;
+  while (llist)
+  {
+    // check local subscribers
+    if (llist->group == pentry->group)
+    {
+      if (llist->num_localclient > 0)
+	return FAILURE;
+    }
+    llist = llist->next;
+  }
+  templist = pentry->prunelist;
+
+   // Check the list of downstream routers.
+   // If one of them is not pruned, we cannot prune.
+
+  while (templist)
+  {
+    if (templist->state != PRUNED)
+      return FAILURE;
+    templist = templist->next;
+  }
+
+  // We can now prune.
+  // Increase graftseq number to disable any previous grafts that were sent.
+  pentry->mystate = PRUNED;
+  pentry->graftseq++;
+
+  // If I am the source entry, I don't need to do anything else.
+  if (ndentry->node_id == pentry->source)
+    return SUCCESS;
+
+  // Otherwise determine minuimum prune time.
+  // Its the smallest remaining prune time of all the downstream routers
+  // and the default prune time for this node.
+  globalmin = DEFAULT_PRUNE_TIME;
+  templist = pentry->prunelist;
+  while (templist)
+  {
+     localmin=simclock()-(templist->pruneseq +templist->prunetime);
+     if (localmin < globalmin)
+       globalmin = localmin;
+     templist = templist->next;
+  }
+
+  // Find next up router.
+  // And send it a prune message.
+ uprouter = GetNextHopRouter(pentry->source, ndentry);
+
+ return SendPruneMsg(out, ndentry->node_id, uprouter, pentry->group,
+ pentry->source, globalmin, channel, trace_level);
+}
+
+
+/*
+ * AcceptPruneTimeout
+ */
+
+int AcceptPruneTimeout(FILE *out, message PruneTimeout *ptmsg,
+NODE_ENTRY *ndentry, int trace_level)
+{
+  // Find the prune entry..
+  GS_ENTRY *pentry = FindGSEntry(ptmsg->group, ptmsg->srcprune, ndentry->ptable);
+
+  if (pentry == NULL)
+  {
+    return FAILURE;
+  }
+  else
+  {
+    // Find the corresponding entry for the downstream router.
+    PN_LIST *pnlist = FindPnList(ptmsg->downrouter, pentry->prunelist);
+
+    if (pnlist == NULL)
+      return FAILURE;
+    else if (pnlist->pruneseq == ptmsg->seqnum)
+    {
+      // If prune has expired, change state to receiving.
+      pnlist->pruneseq = simclock();
+      pnlist->state = RECEIVING;
+
+      // If the whole router state is pruned, change it to receiving.
+      if (pentry->mystate == PRUNED)
+      {
+	pentry->mystate = RECEIVING;
+      }
+      return SUCCESS;
+    }
+    else
+    {
+      return SUCCESS;
+    }
+  }
+}
+
+
+/*
+ * GetNextHopRouter:
+ *    Return the next hop router to dest using routing table.
+ */
+ADDRESS GetNextHopRouter(ADDRESS dest, NODE_ENTRY *ndentry)
+{
+  return ndentry->rtable[dest].next_router;
+}
+
+/*
+ * GetNextHopCost:
+ *    Return the next hop cost to dest using routing table.
+ */
+int GetNextHopCost(ADDRESS dest, NODE_ENTRY *ndentry)
+{
+  return ndentry->rtable[dest].cost;
+}
+
+/*
+ * FindPnList:
+ *    Finds the PnList of downrouter in PnList of the node
+ */
+PN_LIST *FindPnList(ADDRESS downrouter, PN_LIST *initlist)
+{
+  PN_LIST *pnlist = initlist;
+  // Recurse over all the downstream routers for this entry.
+  while (pnlist)
+  {
+    // If we find a matching entry, return it.
+    if (pnlist->addr == downrouter)
+    {
+      return pnlist;
+    }
+    pnlist = pnlist->next;
+  }
+  return NULL;
+}
+
+/*
+ * FindGSEntry:
+ *     Finds source/group entry
+ */
+GS_ENTRY *FindGSEntry(ADDRESS group, ADDRESS source, GS_ENTRY *initentry)
+{
+  GS_ENTRY *pentry = initentry;
+
+  // Recurse over all (source, group) entries.
+  while (pentry)
+  {
+    // Try to find matching group and source.
+    if ((pentry->source == source) && (pentry->group == group))
+    {
+      return pentry;
+    }
+    pentry = pentry->next;
+  }
+  return NULL;
+}
+
+/*
+ * AddLocalClient
+ *    Adds client to source/group
+ */
+int AddLocalClient(FILE *out, message JoinMsg *jnmsg, NODE_ENTRY *ndentry,
+ename channel, int trace_level)
+{
+  GS_ENTRY *pentry = ndentry->ptable;
+  LOCAL_LIST *llist = ndentry->llist;
+
+  int foundgrp = 0;
+  int foundllist = 0;
+
+  while	(llist)
+  {
+    if (llist->group == jnmsg->group)
+    {
+      foundllist = 1;
+      llist->num_localclient ++;
+      break;
+    }
+    llist = llist->next;
+  }
+
+  if (foundllist == 0)
+  {
+    llist = ndentry->llist;
+    ndentry->llist = (LOCAL_LIST *) malloc(sizeof(LOCAL_LIST));
+    ndentry->llist->group = jnmsg->group;
+    ndentry->llist->next = llist;
+    ndentry->llist->num_localclient = 1;
+  }
+
+  // Recurse over all the prune entries.
+  while (pentry)
+  {
+    // If group matches, indicate by foundgrp flag that we found
+    // a matching group.
+    if (pentry->group == jnmsg->group)
+    {
+      foundgrp = 1;
+      // send a graft message if needed
+      if (pentry->mystate == PRUNED)
+      {
+	// If I'm the source router, just change the state..
+	if (ndentry->node_id == pentry->source)
+	{
+	  pentry->mystate = RECEIVING;
+	}
+	else
+	{
+	  // I need to send a graft message.
+	  ADDRESS dest_router = GetNextHopRouter(pentry->source, ndentry);
+
+	  pentry->mystate = GRAFTING;
+	  pentry->graftseq++;
+	  pentry->grafttime = DEFAULT_GRAFT_TIME;
+
+	  SendGraftMsg(out, ndentry->node_id, dest_router, pentry->group,
+	  pentry->source, channel,pentry->graftseq, self, pentry->grafttime, trace_level);
+	}
+      }
+    }
+
+    pentry= pentry->next;
+  }
+
+  // If we did not find any entries of the group, return failure.
+  if (foundgrp == 0)
+  {
+    return FAILURE;
+  }
+  return SUCCESS;
+}
+
+/*
+ * Leave Group
+ */
+int LeaveGroup(FILE *out, message LeaveMsg *lvmsg, NODE_ENTRY *ndentry,
+ename channel, int trace_level)
+{
+  GS_ENTRY *pentry = ndentry->ptable;
+  int foundllist = 0;
+  LOCAL_LIST *llist = ndentry->llist;
+
+  while	(llist)
+  {
+    if (llist->group == lvmsg->group)
+    {
+      foundllist = 1;
+      llist->num_localclient --;
+	  break;
+    }
+    llist = llist->next;
+  }
+  if (foundllist == 0)
+  {
+    return FAILURE;
+  }
+  if (llist->num_localclient > 0)
+  {
+    // no need to prune
+    return SUCCESS;
+  }
+  // Recurse over all the prune entries.
+  while (pentry)
+  {
+    // If we find a maching group.
+    if (pentry->group == lvmsg->group)
+    {
+      SendPruneIfNecessary(out, pentry, ndentry, channel, trace_level);
+    }
+    pentry = pentry->next;
+  }
+  return SUCCESS;
+}
+
+/*
+ * AcceptGraft
+ */
+int AcceptGraft(FILE *out, message GraftMsg *grmsg, NODE_ENTRY *ndentry,
+ename channel, int trace_level)
+{
+  GS_ENTRY *pentry = FindGSEntry(grmsg->group, grmsg->srcgraft, ndentry->ptable);
+
+  SendGraftAckMsg(out, grmsg->dest, grmsg->source, grmsg->group,grmsg->srcgraft,channel, trace_level);
+  // If we found the prune entry ...
+  if (pentry != NULL)
+  {
+    // Try to find the PnList for this specific downstream router ..
+    PN_LIST *pnlist = FindPnList(grmsg->source, pentry->prunelist);
+    if (pnlist == NULL)
+    {
+      return FAILURE;
+    }
+    else if (pnlist->state == PRUNED)
+    {
+      // If entry is in pruned state, change it to reciving state.
+      // Increase sequence number to disable prune timer.
+      pnlist->state = RECEIVING;
+      pnlist->pruneseq = simclock();
+    }
+    else
+    {
+      return FAILURE;
+    }
+    // If I am in pruned state ...
+    if (pentry->mystate == PRUNED)
+    {
+      // If I am the source, just change to receiving state
+      if (ndentry->node_id == pentry->source)
+      {
+	pentry->mystate = RECEIVING;
+      }
+      else
+      {
+	// Send graft up.
+	ADDRESS dest_router = GetNextHopRouter(pentry->source, ndentry);
+
+	pentry->mystate = GRAFTING;
+	pentry->graftseq++;
+	pentry->grafttime = DEFAULT_GRAFT_TIME;
+	SendGraftMsg(out, ndentry->node_id, dest_router, pentry->group, pentry->source, channel, pentry->graftseq, self, pentry->grafttime, trace_level);
+      }
+    }
+    return SUCCESS;
+  }
+  return FAILURE;
+}
+
+/*
+ * AcceptGraftTimeout
+ */
+int AcceptGraftTimeout(FILE *out, message GraftTimeout *gtmsg,
+NODE_ENTRY *ndentry, ename channel, int trace_level)
+{
+  GS_ENTRY *pentry = FindGSEntry(gtmsg->group, gtmsg->srcgraft, ndentry->ptable);
+
+  if (pentry != NULL)
+  {
+    // Found entry in table. Have we gone past sequence number?
+    if ((pentry->graftseq == gtmsg->seqnum) &&(pentry->mystate == GRAFTING))
+    {
+	ADDRESS dest_router = GetNextHopRouter(pentry->source, ndentry);
+
+	pentry->graftseq++;
+	SendGraftMsg(out, ndentry->node_id, dest_router, pentry->group,
+	pentry->source, channel,pentry->graftseq, self, pentry->grafttime, trace_level);
+	return SUCCESS;
+    }
+    return SUCCESS;
+  }
+  // Could not find the (group, source) entry in the table.
+  return FAILURE;
+}
+
+/*
+ * AcceptGraftAck
+ */
+int AcceptGraftAck(FILE *out, message GraftAckMsg *gamsg, NODE_ENTRY *ndentry, int trace_level)
+{
+  GS_ENTRY *pentry = FindGSEntry(gamsg->group, gamsg->srcgraft, ndentry->ptable);
+
+  if (pentry != NULL)
+  {
+    // Found it. Mark that node is in receiving state now.
+    // Increae sequence number to disable timer.
+    pentry->mystate = RECEIVING;
+    pentry->graftseq++;
+    return SUCCESS;
+  }
+
+  // Could not find the (group, source) entry in the table.
+  return FAILURE;
+}
+
+
+/*
+ * AcceptGroupSrcInfo
+ */
+
+int AcceptGroupSrcInfo(FILE *out, message GroupSrcInfo *gsmsg,
+NODE_ENTRY *ndentry, ename channel, int trace_level)
+{
+  GS_ENTRY *pentry;
+  int globalmin;
+  ADDRESS uprouter;
+  int cost;
+
+  pentry = FindGSEntry(gsmsg->group, gsmsg->source, ndentry->ptable);
+
+  if (pentry == NULL)
+  {
+    // New (group, src) pair, add it to routing table
+    RT_LIST *downlist;
+    GS_ENTRY *tempentry = ndentry->ptable;
+    LOCAL_LIST *llist;
+
+    ndentry->ptable = (GS_ENTRY *) malloc(sizeof(GS_ENTRY));
+    pentry = ndentry->ptable;
+
+    pentry->group = gsmsg->group;
+    pentry->source = gsmsg->source;
+    pentry->graftseq = 0;
+    pentry->grafttime = 0;
+    pentry->prunelist = NULL;
+    pentry->next = tempentry;
+
+    llist = ndentry->llist;
+    while (llist)
+    {
+      if (llist->group == gsmsg->group)
+	break;
+      llist = llist->next;
+    }
+
+    downlist = ndentry->rtable[gsmsg->source].down_routers;
+
+    if ((downlist == NULL) && ((llist == NULL) || (llist->num_localclient == 0)))
+    {
+      // no receivers of this (group, src), prune it
+      pentry->mystate = PRUNED;
+
+      globalmin = DEFAULT_PRUNE_TIME;
+
+      if (gsmsg->source == ndentry->node_id)
+	return SUCCESS;
+
+      uprouter = GetNextHopRouter(gsmsg->source, ndentry);
+      cost = GetNextHopCost(uprouter, ndentry);
+
+      return SendPruneMsg(out, ndentry->node_id, uprouter, pentry->group,
+      pentry->source, globalmin, channel, trace_level);
+    }
+    else
+    {
+      pentry->mystate = RECEIVING;
+
+      while (downlist)
+      {
+	PN_LIST *newpn = (PN_LIST *) malloc(sizeof(PN_LIST));
+
+	newpn->addr = downlist->addr;
+	newpn->pruneseq = 0;
+	newpn->prunetime = 0;
+	newpn->state = RECEIVING;
+	newpn->next = pentry->prunelist;
+	pentry->prunelist = newpn;
+
+	downlist = downlist->next;
+      }
+    }
+  }
+  else
+  {
+    // not a new group-src pair
+    if (pentry->mystate == PRUNED)
+    {
+      pentry->mystate = RECEIVING;
+      SendPruneIfNecessary(out, pentry, ndentry, channel, trace_level);
+    }
+  }
+  return SUCCESS;
+}
+
+
+/*
+ * SendPruneMsg
+ */
+
+int SendPruneMsg(FILE *out, ADDRESS source, ADDRESS dest, ADDRESS group,
+ADDRESS srcprune, clocktype timeval, ename des, int trace_level)
+{
+  message packet_to_channel pkt;
+  message PruneMsg  prmsg;
+  MessageType mt = Prune;
+
+  pkt.my_id = source;
+  pkt.ip_header.ip_src = source;
+  pkt.ip_header.ip_dst = dest;
+  pkt.ip_header.ip_p = (char)IPPROTO_DVMRP;
+
+  prmsg.source = source;
+  prmsg.dest = dest;
+  prmsg.group = group;
+  prmsg.srcprune = srcprune;
+  prmsg.timeval = timeval;
+
+  pkt.ip_header.ip_len = pkt.size = sizeof(MessageType)+4*sizeof(ADDRESS)+sizeof(clocktype);
+
+  memcpy(pkt.payload, &mt, sizeof(MessageType));
+  memcpy(&pkt.payload[sizeof(MessageType)], &(prmsg.source), pkt.size - sizeof(MessageType));
+  send pkt to des;
+  return SUCCESS;
+}
+
+
+/*
+ * SendGraftMsg
+ */
+
+int SendGraftMsg(FILE *out, ADDRESS source, ADDRESS dest, ADDRESS group,
+ADDRESS srcgraft, ename des, clocktype seqnum, ename des2, int cost2, int trace_level)
+{
+  message GraftMsg grmsg;
+  message GraftTimeout gtmsg;
+  message packet_to_channel pkt;
+  MessageType mt = Graft;
+
+  pkt.my_id = source;
+  pkt.ip_header.ip_src  = source;
+  pkt.ip_header.ip_dst  = dest;
+  pkt.ip_header.ip_p    = (char)IPPROTO_DVMRP;
+
+  grmsg.source = source;
+  grmsg.dest = dest;
+  grmsg.group = group;
+  grmsg.srcgraft = srcgraft;
+
+  pkt.ip_header.ip_len = pkt.size =  sizeof(MessageType)+4*sizeof(ADDRESS);
+  memcpy(pkt.payload, &mt, sizeof(MessageType));
+  memcpy(&pkt.payload[sizeof(MessageType)], &(grmsg.source), pkt.size - sizeof(MessageType));
+  send pkt to des;
+
+  gtmsg.group = group;
+  gtmsg.srcgraft = srcgraft;
+  gtmsg.dest = source;
+  gtmsg.seqnum = seqnum;
+  send gtmsg
+    to des2 after cost2;
+  return SUCCESS;
+}
+
+
+/*
+ * SendPruneTimeuout
+ */
+
+int SendPruneTimeout(FILE *out, ADDRESS group, ADDRESS srcprune, ADDRESS dest,
+ADDRESS downrouter, clocktype seqnum, ename des, int cost, int trace_level)
+{
+  message PruneTimeout ptmsg;
+  ptmsg.group = group;
+  ptmsg.srcprune = srcprune;
+  ptmsg.dest = dest;
+  ptmsg.downrouter = downrouter;
+  ptmsg.seqnum = seqnum;
+  send ptmsg
+    to des after cost;
+  return SUCCESS;
+}
+
+
+/*
+ * SendGraftAckMsg
+ */
+
+int SendGraftAckMsg(FILE *out, ADDRESS source, ADDRESS dest,ADDRESS group,
+ADDRESS srcgraft, ename des,int trace_level)
+{
+  message GraftAckMsg gamsg;
+  message packet_to_channel pkt;
+  MessageType mt = GraftAck;
+
+  pkt.my_id = source;
+  pkt.ip_header.ip_src  = source;
+  pkt.ip_header.ip_dst  = dest;
+  pkt.ip_header.ip_p    = (char)IPPROTO_DVMRP;
+
+  gamsg.source = source;
+  gamsg.dest = dest;
+  gamsg.group = group;
+  gamsg.srcgraft = srcgraft;
+
+  pkt.ip_header.ip_len = pkt.size = sizeof(MessageType)+4*sizeof(ADDRESS);
+
+  memcpy(pkt.payload, &mt, sizeof(MessageType));
+  memcpy(&pkt.payload[sizeof(MessageType)], &(gamsg.source), pkt.size - sizeof(MessageType));
+  send pkt to des;
+  return SUCCESS;
+}
+
+/*
+ * retrieve_dmvrp_node_table:
+ *    retrieve a node's item in the dvmrp node table
+ */
+
+int retrieve_dvmrp_node_table( NODE_ENTRY *ptr_table, int table_count, ADDRESS node_id )
+{
+  int i= -1;
+
+  for( i=0; i< table_count; i++)
+  {
+    if (node_id == ptr_table[i].node_id)
+      break;
+  }
+  if ( i== table_count )
+  {
+    fprintf(stderr,"%7d|DVMRP: no such node %u\n", simclock(), node_id);
+    //exit( -1 ); // Fix this
+  }
+  return i;
+}
+
+
+/*
+ * add_rentry_to_table:
+ *    add routing entry to routing table
+ */
+
+void add_rentry_to_table(NODE_ENTRY *nodes, int node_count,
+ADDRESS ThisRouter,ROUTING_ENTRY *rentry,int NumNodes )
+{
+  int index, i;
+  index = retrieve_dvmrp_node_table( nodes, node_count, ThisRouter);
+  if (index==-1) 
+  {
+    printf("Damn %d\n", ThisRouter);
+    return; // fix this
+  }
+  nodes[index].rtable = (ROUTING_ENTRY *) malloc (NumNodes * sizeof(ROUTING_ENTRY));
+  if (nodes[index].rtable == NULL)
+  {
+      fprintf(stderr,"DVMRP: not enough memory for rtable.\n");
+      exit(-1);
+  }
+
+  memcpy(nodes[index].rtable, rentry, NumNodes * sizeof (ROUTING_ENTRY));
+  for (i = 0; i < NumNodes; i++)
+  {
+    nodes[index].rtable[i].down_routers = NULL;
+#ifdef TUNNEL
+    nodes[index].rtable[i].previous_fa = -1;
+#endif
+  }
+}
+
+/*
+ * add_downrouter_to_table:
+ *    add a DownRouter to a routing entry
+ */
+
+void add_downrouter_to_table(NODE_ENTRY *nodes,int node_count,
+ADDRESS ThisRouter, ADDRESS source, ADDRESS DownRouter )
+{
+  int index;
+  RT_LIST *down_router_node=(RT_LIST *) malloc(sizeof(RT_LIST));
+  if (down_router_node == NULL)
+  {
+    fprintf(stderr,"DVMRP: not enough memory for downrouter.\n");
+    exit(-1);
+  }
+  index = retrieve_dvmrp_node_table( nodes, node_count, ThisRouter);
+  down_router_node->addr = DownRouter;
+  down_router_node->next = nodes[index].rtable[source].down_routers;
+  nodes[index].rtable[source].down_routers = down_router_node;
+}
+
+// Mobility Extensions
+
+#ifdef TUNNEL
+/*
+ * AcceptRRequest_FA:
+ *    Changes the routing table at the Foreign Agent to add a MH as directly
+ *    connected to this router and also sends message to Home Agent to point
+ *    route for MH to the FA
+ */
+
+void AcceptRRequest_FA (FILE *out, message ReRouteMsg rr_msg,NODE_ENTRY *nentry, ename channel)
+{
+  message packet_to_channel reroute_packet;
+  message packet_to_channel add_inter_packet;
+  message ReRouteMsg nrr_msg;
+  MessageType mt = ReRoute;
+  struct ip ipheader;
+  ROUTING_ENTRY *rten;
+  ADDRESS mh;
+  ADDRESS fa;
+  ADDRESS ha;
+
+  mh = rr_msg.mh;
+  fa = rr_msg.fa;
+  ha = rr_msg.ha;
+
+  if (rr_msg.code == PURGE)
+  {
+    nentry->rtable[mh].next_router = -1;
+    nentry->rtable[mh].flags = ROUTE_EXPIRED;
+
+    return;
+  }
+
+  // MH directly connected
+  nentry->rtable[mh].next_router = mh;
+  nentry->rtable[mh].cost = 1;
+
+  // Create a "tunnel" to the HA
+  if (nentry->rtable[ha].flags != ROUTE_TUNNEL)
+  {
+    nentry->rtable[ha].flags = ROUTE_TUNNEL;
+    nentry->rtable[ha].out_if = nentry->rtable[ha].next_router;
+    nentry->rtable[ha].next_router = ha;
+    nentry->rtable[ha].cost = 1;
+  }
+
+  // Send ReRouteMsg to HA to update routing for MH
+  nrr_msg.ha = ha;
+  nrr_msg.fa = fa;
+  nrr_msg.mh = mh;
+  reroute_packet.size = sizeof(MessageType)+3*sizeof(ADDRESS)+sizeof(int);
+
+  // Fill the IP header
+  ipheader.ip_dst = ha;
+  ipheader.ip_src = fa;
+  ipheader.ip_p  = IPPROTO_ROUTE;
+  ipheader.ip_ttl =  TTL_MAX;
+  ipheader.ip_v = IPVERSION;
+  ipheader.ip_hl = sizeof(struct ip)/4;
+  ipheader.ip_len = reroute_packet.size + sizeof(struct ip);
+
+  // Fill the payload
+  memcpy(reroute_packet.payload, &mt, sizeof(MessageType));
+  memcpy((char *)&(reroute_packet.payload[sizeof(MessageType)]),
+  (char *)&(nrr_msg.ha), reroute_packet.size - sizeof(MessageType));
+  memcpy(&(reroute_packet.ip_header), (char *)&ipheader, sizeof(struct ip));
+
+  reroute_packet.my_id = fa;
+  reroute_packet.next_hop = nentry->rtable[ha].out_if;
+  reroute_packet.force = 1;
+  send reroute_packet
+    to channel;
+
+  // Send AddInterface message to local RSVP agent
+  add_inter_packet.size = sizeof(ADDRESS);
+
+  ipheader.ip_dst = fa;
+  ipheader.ip_src = fa;
+  ipheader.ip_p  = IPPROTO_RSVP_ROUTE;
+  ipheader.ip_ttl =  TTL_MAX;
+  ipheader.ip_v = IPVERSION;
+  ipheader.ip_hl = sizeof(struct ip)/4;
+  ipheader.ip_len = add_inter_packet.size + sizeof(struct ip);
+
+  memcpy(&(add_inter_packet.ip_header), (char *)&ipheader, sizeof(struct ip));
+  memcpy((char *)&add_inter_packet.payload, (char *)&mh, sizeof(ADDRESS));
+
+  add_inter_packet.my_id = fa;
+  add_inter_packet.next_hop = fa;
+  add_inter_packet.force = 0;
+
+  send add_inter_packet to channel;
+}
+
+
+/*
+ * AcceptRRequest_HA:
+ *    Changes routing table entry for MH at the HA to point to the FA
+ */
+
+void AcceptRRequest_HA (FILE *out, message ReRouteMsg rr_msg,NODE_ENTRY *nentry, ename channel)
+{
+  message packet_to_channel add_inter_packet;
+  message packet_to_channel purge_packet;
+  struct ip ipheader;
+  ROUTING_ENTRY *rten;
+  MessageType mt = ReRoute;
+  message ReRouteMsg nrr_msg;
+  ADDRESS mh;
+  ADDRESS fa;
+  ADDRESS ha;
+  ADDRESS outif;
+  ADDRESS old_fa;
+  ADDRESS new_dest =0;
+  int new_cost;
+  int purge_old_fa = 0;
+
+  mh = rr_msg.mh;
+  fa = rr_msg.fa;
+  ha = rr_msg.ha;
+  outif = nentry->rtable[fa].next_router;
+
+  if (nentry->rtable[mh].cost > 1)
+  {
+    old_fa = nentry->rtable[mh].next_router;
+    nentry->rtable[mh].previous_fa = old_fa;
+    purge_old_fa = 1;
+  }
+
+  // MH now connected to FA
+  nentry->rtable[mh].next_router = fa;
+  nentry->rtable[mh].out_if = outif;
+  nentry->rtable[mh].cost = nentry->rtable[fa].cost + 1;
+  nentry->rtable[mh].flags = ROUTE_TUNNEL;
+
+  // Purge route to MH from old FA
+  if (purge_old_fa)
+  {
+    nrr_msg.ha = ha;
+    nrr_msg.fa = old_fa;
+    nrr_msg.mh = mh;
+    nrr_msg.code = PURGE;
+    purge_packet.size = sizeof(MessageType)+3*sizeof(ADDRESS)+sizeof(int);
+
+    // Fill the IP header
+    ipheader.ip_dst = old_fa;
+    ipheader.ip_src = ha;
+    ipheader.ip_p  = IPPROTO_ROUTE;
+    ipheader.ip_ttl =  TTL_MAX;
+    ipheader.ip_v = IPVERSION;
+    ipheader.ip_hl = sizeof(struct ip)/4;
+    ipheader.ip_len = purge_packet.size + sizeof(struct ip);
+
+    memcpy(purge_packet.payload, &mt, sizeof(MessageType));
+    memcpy((char *)&(purge_packet.payload[sizeof(MessageType)]),(char *)&(nrr_msg.ha),purge_packet.size - sizeof(MessageType));
+    memcpy(&(purge_packet.ip_header), (char *)&ipheader, sizeof(struct ip));
+
+    purge_packet.my_id = ha;
+    purge_packet.next_hop = nentry->rtable[old_fa].next_router;
+    send purge_packet
+      to channel;
+  }
+}
+
+
+/*
+ * AcceptRRequest_MH
+ */
+
+void AcceptRRequest_MH (FILE *out, message ReRouteMsg rr_msg,NODE_ENTRY *nentry, int numnodes)
+{
+  ROUTING_ENTRY *rten;
+  ADDRESS mh;
+  ADDRESS fa;
+  ADDRESS ha;
+  int i;
+
+  mh = rr_msg.mh;
+  fa = rr_msg.fa;
+  ha = rr_msg.ha;
+
+  // Change the default route to point to the FA
+  for (i = 0; i < numnodes; i++)
+    nentry->rtable[i].next_router = fa;
+}
+
+#endif //end TUNNEL
+// end Mobility Extensions
+
+
+/*
+ * create_topology_reply
+ */
+
+void create_topology_reply(ename requester, NODE_ENTRY *nodep, int local_nodes, int numofnodes)
+{
+  int i,j,k;
+  int old = 0;
+
+  message topology_reply tr;
+  struct link_char  interfaces[MAX_INTERFACE_NUM];
+  DOM_ID ndomain_id[MAX_INTERFACE_NUM];
+  int numofinterfaces = 0, loc;
+  NODE_ENTRY node;
+
+  tr.numofnodes = local_nodes;
+  for (i=0; i < local_nodes; i++)
+  {
+    // go through all the nodes
+    tr.topol_nodes[i].node_id = nodep[i].node_id;
+    node = nodep[i];
+    for (k = 0; k < numofnodes; k++)
+    {
+      for (j = 0; j < numofinterfaces; j++)
+      {
+	if (interfaces[j].dest == node.rtable[k].next_router)
+	{
+	  old = 1;
+	  break;
+	}
+      }
+      if ((!old) && (nodep[k].node_id != node.node_id))
+      {
+	// found a new interface
+	loc=find_rip_node(node.rtable,node.rtsize,node.rtable[k].next_router);
+	interfaces[numofinterfaces].dest = node.rtable[k].next_router;
+	interfaces[numofinterfaces].bw = node.rtable[loc].bw;
+	interfaces[numofinterfaces].quesize = node.rtable[loc].quesize;
+	interfaces[numofinterfaces].pquesize = node.rtable[loc].pquesize;								    
+	interfaces[numofinterfaces].delay = node.rtable[loc].delay;
+	interfaces[numofinterfaces].quetype = node.rtable[loc].quetype;
+	interfaces[numofinterfaces].min_thres = node.rtable[loc].min_thres;
+	interfaces[numofinterfaces].max_thres = node.rtable[loc].max_thres;
+	ndomain_id[numofinterfaces] = node.rtable[k].ndomain_id;
+	numofinterfaces++;
+      }
+      old = 0;
+    }
+
+    tr.topol_nodes[i].numofinterfaces = numofinterfaces;
+    for (k = 0; k < numofinterfaces; k++)
+    {
+      tr.topol_nodes[i].destinations[k].dest = interfaces[k].dest;
+      tr.topol_nodes[i].destinations[k].bw = interfaces[k].bw;
+      tr.topol_nodes[i].destinations[k].quesize = interfaces[k].quesize;
+      tr.topol_nodes[i].destinations[k].pquesize = interfaces[k].pquesize;
+      tr.topol_nodes[i].destinations[k].delay = interfaces[k].delay;
+      tr.topol_nodes[i].destinations[k].domain = ndomain_id[k];
+      tr.topol_nodes[i].destinations[k].quetype = interfaces[k].quetype;
+      tr.topol_nodes[i].destinations[k].min_thres = interfaces[k].min_thres;
+      tr.topol_nodes[i].destinations[k].max_thres = interfaces[k].max_thres;
+    }
+    numofinterfaces = 0;
+  }
+  send tr to requester;
+} // end create_topology_reply()

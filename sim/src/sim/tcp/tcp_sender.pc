@@ -1,0 +1,512 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <math.h>
+#include <assert.h>
+#include <string.h>
+
+#include "API.h"
+#include "Common.h"
+#include "messages.h"
+#include "tcp_app.h"
+#include "debug.h"
+#include "stat.h"
+
+extern int
+uniform_rand(int b, int t, unsigned short seed[3]);
+
+static ConnInfo *
+search_conn(NodeTcpSender *node_ptr, int con_id); 
+
+static ConnInfo * 
+fill_conn_info(NodeTcpSender *node_ptr, ConnInfo info);
+
+static void 
+send_data(NodeTcpSender *node_ptr, ConnInfo *con_ptr, ename stat, int seqnum);
+
+static void
+schedule_next_pkt(NodeTcpSender *node_ptr, ConnInfo *con_ptr);
+
+static int
+expon(int mean,  unsigned short seed[3]);
+
+static void 
+print_node_stat(NodeTcpSender *node_ptr, clocktype end_sim_time, FILE *stat);
+
+
+/*
+ * Send TCP traffic to receiver.
+ */
+entity TCP_Sender(ename driver, ADDRESS src_addr, ADDRESS dest_addr[MAX_REC_NUM], int rec_num, long subscribed_rate, int sender_type, int sender_traffic, short seed[3], int trace_level, int data, int sleep, int start, ename Stat) stacksize (10000)
+{
+    /* node data */
+    NodeTcpSender node;
+
+    /* file that records the messages TCP_Sender recvd */
+    FILE *out = NULL;
+
+    /* file that contains the statistics the sender measures */
+    FILE *stat = NULL;
+
+    /* temporary variables */
+    int top_over_tag =0;
+    ADDRESS local_id;
+    short dest_port;
+    int conn_id, length, index_addr;
+    char str[64];
+    ConnInfo *con_ptr;
+    int j;
+    int seqnum=1;
+    /*
+     * Initialize node information.
+     */
+    node.local_addr = src_addr;
+    node.subscribed_rate = subscribed_rate; 
+    node.sender_type = sender_type;
+    node.sender_traffic = sender_traffic;
+    node.max_data = data;
+    node.sleep = sleep;
+    node.seed[0] = seed[0];
+    node.seed[1] = seed[1]; 
+    node.seed[2] = seed[2];
+    node.con_num = 0;
+
+    for (j = 0; j < MAX_CONNECTION_PER_NODE; j++)
+	{
+	    /* Initialize the per connection information and statistics */
+	    init_con(&(node.con_info[j]));
+	}       
+
+    /*
+     * Receive message for tcp entity. 
+     */ 
+
+    top_over_tag = 0;
+    
+    while(!top_over_tag) 
+	{
+	    receive(local_entity le1)
+	      {
+		  switch (le1.proto_id)
+		      {
+		      case IPPROTO_TCP:
+			  if(trace_level & INIT_TRACE)
+			      fprintf(out,"\nGOT local_entity tcp\n");
+			  node.tcp_entity = le1.entity_name;
+			  break;
+		      case IPPROTO_CHANNEL:
+			  if(trace_level & INIT_TRACE)
+			      fprintf(out,"\nGOT local_entity channel\n");
+			  node.chanl_entity = le1.entity_name;
+			  break;
+		      default:
+			  fprintf(stderr, "TCP_SENDER %u: unknown entity %d.\n", node.local_addr, (int)le1.proto_id);
+			  exit(-1);
+		      }
+	      } 
+	    or receive (top_over tp1) 
+	      {
+		  if(trace_level & INIT_TRACE)
+		      fprintf(out,"\nGOT top_over\n");
+		  top_over_tag = 1;
+	      }
+   	} /* while() */ 
+
+    send ready{} to driver;
+    receive( start_sim ss);
+
+    if(trace_level & TCPSENDER_TRACE)
+	fprintf(out,"\nGOT start_sim\n");
+
+    /* Wait for start ms before starting sending traffic */
+
+    if(start != -1)
+	hold((clocktype)(start* TU_MSEC));
+    else
+	hold((clocktype)expon((int)APP_SENDER_WAIT_TIME, node.seed));
+
+
+    /*
+     * Set destination port according to sender type
+     */
+    switch (node.sender_type) 
+	{
+	
+	case TELNET_SENDER:
+   	    dest_port = TEL_SERVER_PORT;
+	    break;
+	case FTP_SENDER:
+	    dest_port = FTP_SERVER_PORT;
+	    break;
+	default:
+	    fprintf(stderr, "TCP_SENDER %u: unknown sender type %d.\n", node.local_addr, sender_type);
+	    exit(-1);
+	}
+
+    /* Choose a destination address from the defined set of destinations */
+    index_addr = uniform_rand(0, rec_num, node.seed);
+
+    /* Request connection from TCP module */
+    
+    send app_to_tcp_open{
+        node.local_addr, CLIENT_PORT, dest_addr[index_addr], dest_port, node.sender_traffic 
+	  } to node.tcp_entity; 
+
+    /* Infinite loop */
+    for(;;) 
+	{
+	    receive( tcp_to_app_opened ttao1 ) 
+	      {
+		  /* Connection opened */
+		  ConnInfo info;
+			
+		  /* response of application's open request from tcp */ 
+
+		  info.local_id  =   ttao1.l_id;
+		  info.local_port  = ttao1.l_port_num;
+		  info.foreign_id   = ttao1.f_id;
+		  info.foreign_port = ttao1.f_port_num;
+		  info.con_id   = ttao1.connection_id;
+		  info.t_conn_opened = simclock();
+		  
+		  if(trace_level & TCPSENDER_TRACE) 
+		      {
+			  ctoa(simclock(), str);
+			  fprintf(out, "\n%s Opened T=%d", str, ttao1.type);
+			  fprintf(out, " (%u,%d,%u,%d,%d)\n", info.local_id, info.local_port, info.foreign_id, info.foreign_port, info.con_id);
+		      }
+		  
+		  if (info.con_id < 0)
+		      {
+			  if(trace_level & TCPSENDER_TRACE)
+			      fprintf(out, "\n\tOpen connection attempt failed!\n"); 
+			  return;
+		      }
+
+		  /* Copy the connection information in the Sender Data Struct */
+		  con_ptr = fill_conn_info(&node, info);
+                  
+		  send_data(&node, con_ptr, Stat, seqnum);
+		  seqnum++;
+		  if (node.sender_type == TELNET_SENDER)
+		      schedule_next_pkt(&node, con_ptr);
+	      } 
+	    or receive( app_send_timeo ast1) 
+	      {
+	    
+		  /* interactive traffic connections */ 
+		  local_id = ast1.node_id;
+		  conn_id = ast1.connection_id;
+
+		  if(trace_level & TCPSENDER_TRACE) 
+		      {
+			  ctoa(simclock(), str);
+			  fprintf(out, "\n%s Timeo (%u, C=%d)\n", str, local_id, conn_id);
+		      }
+
+		  con_ptr = search_conn(&node, conn_id);
+		  if (con_ptr == NULL)
+		      continue;
+
+		  if (con_ptr->t_conn_closed != 0)
+		      continue;             /* connection already closed */
+		  /*
+		   * For TELNET, send more data or close connection if
+		   * the session has last TOTOAL_TELNET_TIME.
+		   */ 
+		  if (simclock() - con_ptr->t_conn_opened < TOTAL_TELNET_TIME) 
+		      { 
+			  /* more data to be sent */ 
+                
+			  send_data(&node, con_ptr, Stat, seqnum); 
+			  seqnum++;
+			  schedule_next_pkt(&node, con_ptr);
+		      } 
+		  else 
+		      {
+			  assert(con_ptr->t_conn_closed == 0);
+			  send app_to_tcp_close{
+			      local_id, conn_id
+				} to node.tcp_entity;
+			  if(trace_level & TCPSENDER_TRACE) 
+			      fprintf(out, "\nSENT app_to_tcp_close: (%u,C=%d) in app_send_timeo", local_id, conn_id);
+
+			  con_ptr->t_conn_closed = simclock();
+		      }
+	      } 
+	    or receive (tcp_to_app_data_sent ttads1)
+	      { 
+		  local_id = ttads1.node_id;
+		  conn_id = ttads1.connection_id;
+		  length   = ttads1.length;
+
+		  con_ptr = search_conn(&node, conn_id);
+		  if (con_ptr == NULL)
+		      continue;
+		  
+		  if(trace_level & TCPSENDER_TRACE) 
+		      {
+			  ctoa(simclock(), str);
+			  fprintf(out, "\n%s %u Sent %d to %u\n", str, con_ptr->local_id, length, con_ptr->foreign_id);
+		      }
+		  
+		  if (con_ptr->t_first_packet < con_ptr->t_conn_opened)
+		      con_ptr->t_first_packet = simclock();
+			
+		  con_ptr->t_last_packet = simclock();
+		  con_ptr->byte_count += length;
+
+		  if (con_ptr->t_conn_closed != 0)
+		      continue;             /* connection already closed */
+		  /*
+		   * For FTP connection, send more data or close the
+		   * connection if all data has been sent.
+		   */ 
+		  if (con_ptr->foreign_port == FTP_SERVER_PORT)
+		      {
+			  if (data != -1 && con_ptr->byte_count >= data) 
+			      {
+				  assert(con_ptr->t_conn_closed == 0);
+				  send app_to_tcp_close{
+				      local_id, conn_id
+					} to node.tcp_entity;
+					
+				  if(trace_level & TCPSENDER_TRACE)
+				      fprintf(out, "\nSENT app_to_tcp_close: (%u,C=%d) in tcp_to_app_data_sent", local_id, conn_id);
+			      } 
+			  else 
+			      {
+				  /* more data to be sent */
+                        		
+				  send_data(&node, con_ptr, Stat, seqnum);
+				  seqnum++;
+			      }
+		      } /*if, FTP Session */
+
+	      } 
+	    or receive (tcp_to_app_closed ttac1) 
+	      {
+		  local_id = ttac1.node_id;
+		  conn_id = ttac1.connection_id;
+		  if(trace_level & TCPSENDER_TRACE) 
+		      {
+			  ctoa(simclock(), str);
+			  fprintf(out, "\n%s Closed T=%d, (%u,C=%d)\n", str, ttac1.type, local_id, conn_id);
+		      }	
+		  
+		  con_ptr = search_conn(&node, conn_id);
+		  if (con_ptr == NULL)
+		      continue;
+			
+		  if (con_ptr->t_conn_closed == 0)
+		      con_ptr->t_conn_closed = simclock();
+			
+		  if(trace_level & TRACE_STAT) 
+		      print_con_stat(con_ptr, simclock(), stat);
+
+		  init_con(con_ptr);
+		  node.con_num --;
+
+		  /*
+		   * Pick a destination and set up a new connection.
+		   */
+
+		  index_addr = uniform_rand(0, rec_num, node.seed);
+				
+		  if(dest_port == FTP_SERVER_PORT) 
+		      {
+			  /* for FTP sources wait for an OFF period  */
+			  hold((clocktype)(sleep*TU_MSEC));
+		      }
+		  
+		  send app_to_tcp_open{
+		      node.local_addr, CLIENT_PORT, dest_addr[index_addr], dest_port, node.sender_traffic 
+			} to node.tcp_entity;
+
+		  if (node.con_num < MAX_CONNECTION_PER_NODE) 
+		      {
+			  index_addr = uniform_rand(0, rec_num, node.seed);
+			  send app_to_tcp_open{
+			      node.local_addr, CLIENT_PORT, dest_addr[index_addr], dest_port, node.sender_traffic 
+				} to node.tcp_entity;
+		      }
+		  else 
+		      {
+			  if(trace_level & TCPSENDER_TRACE)
+			      fprintf(out, "\nNode %u can't create more connections\n", node.local_addr);
+                      }
+	      } 
+	    or receive (Terminate tt) 
+	      {
+
+		  if(trace_level & TCPSENDER_TRACE) 
+		      {
+			  ctoa(simclock(), str);
+			  fprintf(out, "\n%s Terminate\n", str);
+			  fflush(out);
+		      }
+		  fclose(out);
+
+		  if(trace_level & TRACE_STAT) 
+		      print_node_stat(&node, simclock(), stat);
+			
+		  fprintf(stderr, "\nTCP sender %u exiting...\n", node.local_addr);
+		  break;
+	      }
+	} /* for (;;) */
+} /* entity TCP_Sender() */
+
+static ConnInfo *
+search_conn(NodeTcpSender *node_ptr, int con_id)
+{
+    int i;
+
+    for (i = 0; i < MAX_CONNECTION_PER_NODE; i++) 
+	{
+	    if (node_ptr->con_info[i].con_id == con_id)
+		return &(node_ptr->con_info[i]);       
+	} 
+    return NULL;
+}
+
+static ConnInfo * 
+fill_conn_info(NodeTcpSender *node_ptr, ConnInfo info)
+{
+    int i;
+
+    if (node_ptr->con_num == MAX_CONNECTION_PER_NODE)
+	{
+	    fprintf(stderr, "TCP_SENDER %u: too many connections in node!\n", info.local_id);
+	    exit(-1);
+	}
+    node_ptr->con_num ++;
+ 
+    /*
+     * Find an unused con_info and fill in info.
+     */ 
+    for (i = 0; i < MAX_CONNECTION_PER_NODE; i++)
+	{
+	    if (node_ptr->con_info[i].con_id == -1) 
+		break;
+	}
+    memcpy((void *)&(node_ptr->con_info[i]), (void *)&info, sizeof(info));
+    return (&(node_ptr->con_info[i]));
+}
+
+static void 
+send_data(NodeTcpSender *node_ptr, ConnInfo *con_ptr, ename stat, int seqnum) 
+{
+    int data_size;
+    unsigned char app_data[APP_DATA_UNIT];
+
+    /*
+     * Send data to receiver.
+     */
+    switch (node_ptr->sender_type) 
+	{
+	case FTP_SENDER:
+	    if (node_ptr->max_data != -1)
+		data_size = MIN(APP_DATA_UNIT, node_ptr->max_data - con_ptr->byte_count);
+	    else
+		data_size = APP_DATA_UNIT;
+   	    break;
+	case TELNET_SENDER:
+	    data_size = APP_DATA_UNIT/10; 
+	    break;
+	default:
+	    fprintf(stderr, "TCP_SENDER %u: unknown sender type %d.\n", con_ptr->local_id, node_ptr->sender_type);
+	    exit(-1);
+	}
+
+    send app_to_tcp_send{
+        con_ptr->local_id, con_ptr->con_id, app_data::data_size, data_size, stat
+	  } to node_ptr->tcp_entity;
+}
+
+static void
+schedule_next_pkt(NodeTcpSender *node_ptr, ConnInfo *con_ptr)
+{
+    clocktype cycle;
+
+    /*
+     * If sender is TELNET_SENDER, schedule the next packet.
+     */
+    assert(con_ptr->foreign_port == TEL_SERVER_PORT);         
+    cycle = (clocktype)expon((int)APP_SEND_CYCLE, node_ptr->seed);
+    send app_send_timeo{
+        con_ptr->local_id, con_ptr->con_id
+	  } to self after cycle;
+}
+
+static int
+expon(int mean,  unsigned short seed[3])
+{  
+    double tmp0;
+    double tmp1;
+    double tmp2;
+    int tmp;
+   
+    tmp0 = pc_erand(seed);
+    tmp1 = - log(1.0- tmp0 );
+    tmp2 = tmp1 * (double) mean;
+    tmp = (int) ( tmp2 + 1 );
+    return tmp;
+}  
+
+static void 
+print_node_stat(NodeTcpSender *node_ptr, clocktype end_sim_time, FILE *stat)
+{
+    int j;
+    ConnInfo *con_ptr;
+
+    for (j = 0; j < MAX_CONNECTION_PER_NODE; j++)
+	{
+	    con_ptr = &(node_ptr->con_info[j]);
+	    if (con_ptr->con_id >= 0)
+		print_con_stat(con_ptr, end_sim_time, stat);
+
+	}
+
+    fflush(stat);
+    fclose(stat);
+}
+
+
+void 
+print_con_stat(ConnInfo *con_ptr, clocktype sim_time, FILE *stat)
+{
+    double time;
+    double throughput;
+    int subtract_amount = 0;
+
+    if (con_ptr->t_conn_closed == 0)
+        con_ptr->t_conn_closed = sim_time;
+
+    if ((con_ptr->foreign_port == FTP_SERVER_PORT) || (con_ptr->local_port == FTP_SERVER_PORT))
+        fprintf(stat,"FTP|");
+    else if ((con_ptr->foreign_port == TEL_SERVER_PORT) || (con_ptr->local_port == TEL_SERVER_PORT))
+        fprintf(stat,"TEL|");
+
+    fprintf(stat, " %4u|%4u|%8d|%9d|%9d|%9d|%9d|", con_ptr->local_id, con_ptr->foreign_id, (int)(con_ptr->t_conn_opened)/TU_MSEC, (int)(con_ptr->t_conn_closed)/TU_MSEC, (int)(con_ptr->t_first_packet)/TU_MSEC, (int)(con_ptr->t_last_packet)/TU_MSEC, con_ptr->byte_count);
+
+    time = (double)(con_ptr->t_conn_closed - con_ptr->t_first_packet);
+    if (con_ptr->byte_count > APP_DATA_UNIT)
+        subtract_amount = APP_DATA_UNIT;
+    throughput = ((con_ptr->byte_count - subtract_amount) * 8 / 1000) / (time / TU_SEC);
+    fprintf(stat, "%7.3f\n", throughput);
+}
+
+void 
+init_con(ConnInfo *con_ptr)
+{
+    con_ptr->con_id = -1;
+    con_ptr->local_id = 0;
+    con_ptr->local_port = 0;
+    con_ptr->foreign_id = 0;
+    con_ptr->foreign_port = 0;
+    con_ptr->byte_count = 0;
+    con_ptr->short_byte_count = 0;
+    con_ptr->t_conn_opened = (clocktype)0;
+    con_ptr->t_conn_closed = (clocktype)0;
+    con_ptr->t_first_packet = (clocktype)0;
+    con_ptr->t_last_packet = (clocktype)0;
+}

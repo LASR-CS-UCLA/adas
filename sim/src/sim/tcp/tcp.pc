@@ -1,0 +1,413 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "API.h"
+#include "messages.h"
+#include "in_pcb.h"
+#include "ip.h"
+#include "tcp.h"
+#include "tcpip.h"
+#include "tcp_fsm.h"
+#include "tcp_proto.h"
+#include "tcp_seq.h"
+#include "tcp_sim.h"
+#include "tcp_timer.h"
+#include "debug.h"
+
+int uniform_rand(int b, int t, unsigned short seed[3]);
+
+static void print_tcp_stat(FILE *, struct tcpstat);
+
+static void randomize_timer(TCP_NODE *, int, ename, unsigned short *);
+
+static TCP_NODE *retrieve_tcp_node_table(TCP_NODE *, int, int);
+
+static void tcp_sim_timer(TCP_NODE *, int, ename, struct tcpstat *, FILE *, ename, int trace_level, ename statistics);
+
+entity TCP(ename creator, int idnum, int trace_level, ename statistics)
+stacksize(10000000)
+{
+	/*
+	* Table that contains the node information.
+	*/
+	TCP_NODE nodes[MAX_NODE_PER_ENTITY];
+	int node_count = 0;
+		
+	/*
+	* Statistics collected for the TCP entity, ie. all the nodes in
+	* this partition.
+	*/
+	struct tcpstat tcpstat;
+
+	FILE *out = NULL;
+	FILE *stat = NULL;
+
+	/*
+        * Temporary variables.
+        */  
+	int i, top_over_tag;
+	TCP_NODE *node_entry;
+
+	ADDRESS local_id, foreign_id;
+	short lport, fport;
+	int conn_id;
+	int traffic_type;
+	int duration;
+	int length;
+
+	unsigned short seed[3];
+	char fname[64], time_string[64];
+	/* end of temporary variables */    
+
+	/*
+        * Initialize random seed.
+        */
+	seed[ 0 ] = seed[1] = seed[2] = idnum;
+  
+	for (node_count = 0, top_over_tag = 0; top_over_tag == 0;)
+	{
+	    receive( node_to_create tmp_node )
+	    {
+
+		if (node_count ==  MAX_NODE_PER_ENTITY) 
+		{
+		    printf("TCP %d: Can't simulate %d nodes in this partition\n", idnum, node_count+1);
+		    exit( -1 );
+		}
+
+		/*
+		 * Initialize tcp_iss, tcp_now, etc.
+		 */
+		tcp_init(&(nodes[node_count]), tmp_node.node_id, tmp_node.domain_id, tmp_node.node_type);
+		node_count ++;
+	    } 
+	    or receive ( top_over to1 )
+	    {
+		top_over_tag = 1;
+	    }
+	}   
+
+
+	/* receive local communication topology from driver */
+    
+	for (top_over_tag = 0; top_over_tag == 0;)
+	{
+
+	    receive(local_entity le1)
+	    {
+		switch (le1.proto_id)
+		{
+		case IPPROTO_CHANNEL: 
+
+		    for (i = 0; i < node_count; i++)
+			nodes[i].downlayer = le1.entity_name;
+		    break;
+		case IPPROTO_TCP_APP: 
+		    
+		    node_entry = retrieve_tcp_node_table( nodes, node_count, le1.node_id );
+		    node_entry->upperlayer = le1.entity_name;
+		    break;
+		}           
+
+	    } 
+	    or receive( top_over to1 )
+	    {
+
+		top_over_tag = 1;
+	    }
+	}
+        /* say that you are ready and wait for the start of simulation */ 
+	send ready{} to creator;
+	receive( start_sim ss1 );
+	
+
+	/*
+        * Set timer for every node, introduce some random jitter.
+        */
+	
+	randomize_timer(nodes, node_count, self, seed);
+    
+	/* body of TCP entity */
+	for(; ; ) 
+	{
+	    receive( app_to_tcp_open atto1 ) 
+	    {
+
+		/*
+		 * Initiate connection to peer.
+                 * Create a template for use in transmissions on this connection.
+                 */
+
+		local_id =  atto1.src_id;
+		lport    =  atto1.src_port_num;
+		foreign_id = atto1.dest_id;
+		fport      = atto1.dest_port_num;
+		traffic_type = atto1.traffic_type;
+		node_entry = retrieve_tcp_node_table( nodes, node_count, local_id );
+
+		if(trace_level  & TCP_TRACE) 
+		{
+		    ctoa(simclock(), time_string);
+		}
+	    
+		tcp_connect(node_entry, local_id, lport, foreign_id, fport, traffic_type, &tcpstat, out, creator,trace_level, statistics); 
+	    }
+	    or receive ( app_to_tcp_listen attl1 )
+	      {
+		  /*
+		   * Set up a server port for the application.
+		   */
+
+		  local_id   = attl1.node_id;
+		  lport      = attl1.server_port_num;
+		  node_entry = retrieve_tcp_node_table( nodes, node_count, local_id );
+
+		  if(trace_level  & TCP_TRACE) 
+		  {
+		      ctoa(simclock(), time_string);
+		  }
+	    
+		  tcp_listen(node_entry, local_id, lport, out);
+
+	      }
+	    or receive (app_to_tcp_send atts1 )
+	      {
+
+		  /*
+		   * Process application's request to send data. 
+		   */
+		  local_id = atts1.node_id;
+		  conn_id  = atts1.connection_id;
+		  length   = atts1.length; 
+		  node_entry = retrieve_tcp_node_table( nodes, node_count, local_id );	
+		  tcp_send(node_entry, conn_id, atts1.payload, length, &tcpstat, out, creator, trace_level,
+atts1.stat);
+ 
+	      }
+	    or receive( app_to_tcp_close attc1 )
+	      {
+ 
+		  /*
+		   * Process application's request to close a connection.
+		   */
+		  local_id = attc1.node_id;
+		  conn_id  = attc1.connection_id;
+		  node_entry = retrieve_tcp_node_table( nodes, node_count, local_id );
+
+		  if(trace_level  & TCP_TRACE) 
+		      {
+			  ctoa(simclock(), time_string);
+		      }
+         
+		  tcp_disconnect(node_entry, conn_id, &tcpstat, out, creator, trace_level, statistics);
+
+	      }
+	    or receive ( packet_from_channel pfc1 )
+	      {
+		  /*
+		   * Process a packet from network layer.
+		   */
+		  int type = 0, seqno, ackno;
+		  struct tcpiphdr ti;
+
+		  local_id = pfc1.my_id;
+		  length   = pfc1.size;
+		  node_entry = retrieve_tcp_node_table( nodes, node_count, local_id );
+		  ctoa(simclock(), time_string);
+		  memcpy((void *)&ti, (void *)&pfc1.ip_header, sizeof(struct ipovly));
+		  memcpy((void *)&(ti.ti_t), pfc1.payload, sizeof(struct tcphdr));
+		  type = ti.ti_flags;
+		  foreign_id = ti.ti_src;    
+		  seqno = ti.ti_seq;
+		  ackno = ti.ti_ack;
+
+		  /*
+		   * Print type of packet, size, sequence number, etc.
+		   */
+		  /*
+		   * Call tcp_input to proces the packet.
+		   */
+		  tcp_input ( node_entry->upperlayer, node_entry->downlayer, pfc1.ip_header,pfc1.payload,length,&(node_entry->head), &(node_entry->tcp_iss), node_entry->tcp_now, &tcpstat, out, creator,trace_level,statistics );
+
+	      } 	
+	    or receive ( sim_timer_expired ste1 ) 
+	      { 
+
+		  /*
+		   * Process timer expiration.
+		   */
+		  duration = ste1.duration;
+		  local_id = ste1.node_id;
+		  node_entry = retrieve_tcp_node_table( nodes, node_count, local_id );
+		  tcp_sim_timer(node_entry, duration, self, &tcpstat, out, creator, trace_level, statistics);
+	      } 
+	    or receive (Terminate tt) 
+	      { 
+	    
+		  break;
+	      }
+	} 
+}
+
+/*
+ * Retrieve a node's entry in the nodes table.
+ */
+
+static TCP_NODE *
+retrieve_tcp_node_table(TCP_NODE *ptr_table, int table_count, int node_id )
+{
+    int i;
+
+    for( i=0; i< table_count; i++)
+        if (node_id == ptr_table[i].id)
+            return &(ptr_table[i]);
+
+    printf("TCP: no such node %d\n", node_id);
+    exit( -1 );    
+}
+
+/*
+ * Call tcp_fasttimo or tcp_slowtimo to handle timer expiration.
+ */ 
+
+static void
+tcp_sim_timer(node_entry, duration, tcp_self, tcpstat, debug_file, driver, trace_level, statistics)
+    TCP_NODE *node_entry;
+    int duration;
+    ename tcp_self;
+    struct tcpstat *tcpstat;
+    FILE *debug_file;
+    ename driver;
+    int trace_level;
+    ename statistics;
+{
+    struct inpcb *phead;
+    
+    phead = &(node_entry->head); 
+    
+    switch ( duration ) 
+	{
+	case FAST_TIMER:
+	    tcp_fasttimo(node_entry->upperlayer, node_entry->downlayer, phead, node_entry->tcp_now, tcpstat,debug_file, driver, trace_level, statistics);
+	    break;
+	case SLOW_TIMER:
+	    tcp_slowtimo(node_entry->upperlayer, node_entry->downlayer, phead, &(node_entry->tcp_iss),&(node_entry->tcp_now), tcpstat, debug_file, driver, trace_level, statistics);
+	    break;
+	}
+
+    /*
+     * Set timer again.
+     */
+    send sim_timer_expired { node_entry->id, duration }
+        to tcp_self after duration;
+}
+
+/*
+ * Let the timers start at slightly different time.
+ */  
+static void
+randomize_timer(node_entry, node_count, tcp_self, seed)
+    TCP_NODE *node_entry;
+    int node_count;
+    ename tcp_self;
+    unsigned short seed[3];
+{
+    int i;
+    ADDRESS node_id;
+    int random_period;
+    for (i = 0; i < node_count; i++)
+	{ 
+	    node_id = node_entry[i].id;
+	    random_period = uniform_rand(0, FAST_TIMER, seed);
+	    send sim_timer_expired {node_id, FAST_TIMER} to tcp_self 
+	        after (random_period + FAST_TIMER);
+	    send sim_timer_expired {node_id, SLOW_TIMER} to tcp_self 
+                after (SLOW_TIMER + random_period);
+	}
+}
+
+/*
+ * Print TCP level statistics.
+ */ 
+static void
+print_tcp_stat(stat, tcpstat)
+    FILE *stat;
+    struct tcpstat tcpstat;
+{
+    fprintf(stat, "\nTCP Statistics\n\n");
+
+    /*
+     * Print number of packets sent to and received from network.
+     */ 
+    fprintf(stat, "Total packets sent to nw = %lu\n", tcpstat.tcps_sndtotal);
+    fprintf(stat, "\t- data packets sent = %lu\n", tcpstat.tcps_sndpack + tcpstat.tcps_sndrexmitpack);
+    fprintf(stat, "\t\t- data packets in sequence = %lu\n", tcpstat.tcps_sndpack);  
+    fprintf(stat, "\t\t- data packets retransmitted = %lu\n", tcpstat.tcps_sndrexmitpack);
+    fprintf(stat, "\t- ack-only packets sent = %lu\n", tcpstat.tcps_sndacks);
+    fprintf(stat, "\t- pure control (SYN|FIN|RST) packets sent = %lu\n", tcpstat.tcps_sndctrl);
+    fprintf(stat, "\t- window update-only packets sent = %lu\n", tcpstat.tcps_sndwinup);
+    fprintf(stat, "\t- window probes sent = %lu\n\n", tcpstat.tcps_sndprobe);
+    fprintf(stat, "Total packets received from nw = %lu\n", tcpstat.tcps_rcvtotal);
+    fprintf(stat, "\t- data packets received = %lu\n", tcpstat.tcps_rcvpack);
+    fprintf(stat, "\t- in sequence ack packets received = %lu\n", tcpstat.tcps_rcvackpack);
+    fprintf(stat, "\t- duplicate ack packets received = %lu\n", tcpstat.tcps_rcvdupack);
+    fprintf(stat, "\t- pure control (SYN|FIN|RST) packets received = %lu\n", tcpstat.tcps_rcvctrl);
+    fprintf(stat, "\t- window update-only packets received = %lu\n",tcpstat.tcps_rcvwinupd);
+    fprintf(stat, "\t- window probes received = %lu\n\n", tcpstat.tcps_rcvwinprobe);
+
+    /*
+     * Print packet error information.
+     */     
+    fprintf(stat, "Total packets with error = %lu\n", tcpstat.tcps_rcvbadsum + tcpstat.tcps_rcvbadoff + tcpstat.tcps_rcvshort);
+    fprintf(stat, "\t- packets received with ccksum errs = %lu\n", tcpstat.tcps_rcvbadsum);
+    fprintf(stat, "\t- packets received with bad offset = %lu\n",tcpstat.tcps_rcvbadoff);
+    fprintf(stat, "\t- packets received too short = %lu\n\n", tcpstat.tcps_rcvshort);
+
+    /*
+     * Print number of bytes received and submitted to application.
+     */ 
+    fprintf(stat, "Bytes received from app = %lu\n", tcpstat.tcps_sndappbyte);
+    fprintf(stat, "Bytes submitted to app  = %lu\n\n", tcpstat.tcps_rcvappbyte);
+
+    /*
+     * Calculate and print tcp throughput.
+     */ 
+    if (tcpstat.tcps_lastactive == tcpstat.tcps_firstactive)
+        fprintf(stat, "Throughput = 0 bps\n");
+    else 
+	fprintf(stat, "Throughput = %f bps\n", (double) (tcpstat.tcps_rcvappbyte * 8 * PR_SLOWHZ) / (tcpstat.tcps_lastactive - tcpstat.tcps_firstactive));	
+
+    /*
+     * Calculate and print loss rate and end-end dealy.
+     */
+    if (tcpstat.tcps_sndtotal)
+        fprintf(stat, "Loss rate = %f\n", (double)(tcpstat.tcps_sndtotal - tcpstat.tcps_rcvtotal) / tcpstat.tcps_sndtotal);
+
+    if (tcpstat.tcps_rttupdated)
+        fprintf(stat, "Average end-end delay = %f ms\n", (double) (tcpstat.tcps_rtttotal>>TCP_RTT_SHIFT) * 500 / tcpstat.tcps_rttupdated);
+
+    fflush(stat);
+    fclose(stat);
+}
+
+int
+uniform_rand(int b, int t,  unsigned short seed[3])
+{
+    unsigned long lv;
+    int v;
+
+    lv = ( unsigned long ) pc_jrand(seed);
+
+    if ( (b<0 ) || (t<b) ) 
+    { 
+        printf("uniform_rand: wrong range (%d -- %d)\n", b, t);
+        exit(-1);
+    }
+
+    if (t==b) return t;
+    else {
+        v = (int)(lv % (t-b)) + b; 
+        return v;
+    } 
+}

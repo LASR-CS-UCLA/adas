@@ -1,0 +1,384 @@
+/* -*-  Mode:C++; c-basic-offset:2; tab-width:2; indent-tabs-mode:t -*- */
+
+/************************************************************************
+ * This file contains the implementation of UDP sender. There are two   *
+ * separate processes for packet generation: good packets are generated *
+ * according to given distribution, bad packets are always generated    *
+ * according to the Poinsson distribution with the given mean.          *
+ ************************************************************************/
+
+#include <stdlib.h>
+#include "sender.h"
+#include "stat.h"
+#include "messages.h"
+#include "math.h"
+
+int numUDPPacketsSent = 0;
+
+int send_datapacket(sockaddr_in src, ename channel,
+traffic_char *schar, unsigned short *seed, int trace_level, ename stat,int bad)
+{
+  message packet_to_channel datapacket, badpacket;
+  struct ip ipheader;
+  struct udphdr udpheader;
+  clocktype time;
+  int first_packet = 0;
+  int first = 0;
+  int send_packet = 0;
+  float real_time;
+
+  real_time = simclock()/(float)TU_SEC;
+
+  // Decide if we will send a packet or not
+
+  switch(schar->sender_type)
+  {
+    case (EXPO):
+      if (schar->status == ON)
+      {
+	if (simclock() < schar->on_fin)
+	{
+	  // we're still in the ON period
+	  send_packet = 1;
+	  send data_timer{}
+	       to self after schar->data_interval;
+	}
+	else
+	{
+	  // Go to silent mode and calculate length of OFF period
+	  schar->status = OFF;
+	  send_packet = 0;
+	  schar->last_on = simclock();
+	  schar->last_off = simclock();
+	  schar->off_fin = (clocktype)
+	    ceil(-schar->off_period * log(pc_erand(seed)));
+	  send data_timer{}
+	    to self after schar->off_fin;
+	  schar->off_fin += simclock();
+	  schar->cur_rec_index = (int)(pc_erand(seed)*schar->rec_num);
+	  if (schar->cur_rec_index >= schar->rec_num)
+	    schar->cur_rec_index = schar->rec_num-1;
+	  schar->cur_rec = schar->dest[schar->cur_rec_index];
+	}
+      }
+      else
+      {
+	if (simclock() < schar->off_fin)
+	  send_packet = 0;
+	else
+	{
+	  // send packet and calculate length of ON period
+	  schar->status = ON;
+	  send_packet = 1;
+	  first = 1;
+	  schar->last_on = simclock();
+	  schar->on_fin = simclock() + (clocktype) ceil(-schar->on_period * log(pc_erand(seed)));
+	  send data_timer{}
+	   to self after schar->data_interval;
+	}
+      }
+      break;
+    case (CONSTANT):
+      if (schar->status == OFF)
+	schar->status = ON;
+      send_packet = 1;
+      send data_timer{}
+	to self after schar->data_interval;
+      break;
+    case (PARETO):
+      if (schar->status == ON)
+      {
+	if ( simclock() < schar->on_fin)
+	{
+	  send_packet =1;
+	  send data_timer{}
+	    to self after schar->data_interval;
+	}
+	else
+	{
+	  schar->status = OFF;
+
+	  schar->last_on = simclock();
+	  schar->last_off = simclock();
+	  schar->off_fin =
+	  (clocktype) ceil((schar->off_location)*pow(pc_erand(seed), -1.0/(double)(schar->gamma)));
+	  send_packet = 0;
+	  send data_timer{}
+	    to self after schar->off_fin;
+	  schar->off_fin += simclock();
+	  schar->cur_rec_index = (int)(pc_erand(seed)*schar->rec_num);
+	  if (schar->cur_rec_index >= schar->rec_num)
+	    schar->cur_rec_index = schar->rec_num-1;
+	  schar->cur_rec = schar->dest[schar->cur_rec_index];
+	}
+      }
+      else
+      {
+	if (simclock() < schar->off_fin)
+	  send_packet = 0;
+	else
+	{
+	  schar->status = ON;
+	  send_packet = 1;
+	  schar->last_on = simclock();
+	  first = 1;
+
+	  schar->on_fin = simclock() + (clocktype)
+	  ceil((schar->off_location)*pow(pc_erand(seed), -1.0/(double)(schar->beta)));
+	  send data_timer{}
+	    to self after schar->data_interval;
+	}
+      }
+      break;
+    default:
+      break;
+  }
+
+  if (bad)
+  {
+    //bad packets should be generated
+    // Fill the IP header
+    numUDPPacketsSent++;
+    ipheader.seqnum = numUDPPacketsSent;
+    ipheader.ip_dst = schar->cur_rec.sin_addr;
+
+    ipheader.ip_src = 1; // change this to some random number
+    ipheader.ip_p  = IPPROTO_UDP;
+    ipheader.ip_ttl =  TTL_MAX;
+    ipheader.ip_v = 0;
+    ipheader.ip_hl = sizeof(struct ip)/4;
+    ipheader.ip_len = schar->packet_size + sizeof(struct udphdr) + sizeof(struct ip);
+
+    if(schar->sender_traffic == EF)
+      ipheader.ip_tos = DS_EF << 2;
+    else
+      ipheader.ip_tos = DS_BE << 2;
+
+    // Fill the UDP header
+    udpheader.uh_sport = src.sin_port;
+    udpheader.uh_dport = schar->cur_rec.sin_port;
+    udpheader.uh_ulen = schar->packet_size + sizeof(struct udphdr);
+    udpheader.uh_sum = 0;
+
+    // Put the timestamp
+    time = simclock();
+
+    if (first || schar->id[schar->cur_rec_index] == 1)
+	first_packet = 1;
+
+    memcpy(badpacket.payload, (char *)&udpheader, sizeof(struct udphdr));
+    memcpy(&badpacket.payload[sizeof(struct udphdr)], (char *)&schar->id[schar->cur_rec_index], sizeof(int));
+    memcpy(&badpacket.payload[(sizeof(struct udphdr)+sizeof(int))], (char *)&first_packet, sizeof(int));
+    memcpy(&badpacket.payload[(sizeof(struct udphdr)+2*sizeof(int))], (char *)&time, sizeof(clocktype));
+    memcpy(&badpacket.ip_header, (char *)&ipheader, sizeof(struct ip));
+
+    badpacket.my_id = src.sin_addr;
+    badpacket.force = 0;
+    badpacket.size = MAX_PKT;
+
+    // send packet
+    send badpacket to channel;
+
+    // Increase the id to current destination
+    schar->id[schar->cur_rec_index]++;
+  } // end if(bad)
+  if (send_packet)
+  {
+    // Fill the IP header
+    numUDPPacketsSent++;
+    ipheader.seqnum = numUDPPacketsSent;
+    ipheader.ip_dst = schar->cur_rec.sin_addr;
+    ipheader.ip_src = src.sin_addr;
+    ipheader.ip_p  = IPPROTO_UDP;
+    ipheader.ip_ttl =  TTL_MAX;
+    ipheader.ip_v = 1;
+    ipheader.ip_hl = sizeof(struct ip)/4;
+    ipheader.ip_len = schar->packet_size + sizeof(struct udphdr) + sizeof(struct ip);
+
+    if(schar->sender_traffic == EF)
+      ipheader.ip_tos = DS_EF << 2;
+    else
+      ipheader.ip_tos = DS_BE << 2;
+
+    // Fill the UDP header
+    udpheader.uh_sport = src.sin_port;
+    udpheader.uh_dport = schar->cur_rec.sin_port;
+    udpheader.uh_ulen = schar->packet_size + sizeof(struct udphdr);
+    udpheader.uh_sum = 0;
+
+    // Put the timestamp
+    time = simclock();
+
+    if (first || schar->id[schar->cur_rec_index] == 1)
+      first_packet = 1;
+
+    memcpy(datapacket.payload, (char *)&udpheader, sizeof(struct udphdr));
+    memcpy(&datapacket.payload[sizeof(struct udphdr)], (char *)&schar->id[schar->cur_rec_index], sizeof(int));
+    memcpy(&datapacket.payload[(sizeof(struct udphdr)+sizeof(int))], (char *)&first_packet, sizeof(int));
+    memcpy(&datapacket.payload[(sizeof(struct udphdr)+2*sizeof(int))], (char *)&time, sizeof(clocktype));
+    memcpy(&datapacket.ip_header, (char *)&ipheader, sizeof(struct ip));
+
+    datapacket.my_id = src.sin_addr;
+    datapacket.force = 0;
+    datapacket.size = MAX_PKT;
+	
+    // send packet
+    send datapacket to channel;
+
+    // Increase the id to current destination
+    schar->id[schar->cur_rec_index]++;
+    return 1;
+  } // end if(send_packet)
+  return 0;// packet not sent
+}
+
+
+/*
+ * Sender entity. Takes as arguments the first-hop router, the
+ * destination, it's own address and a SENDER_TSPEC
+ */
+
+entity UDP_Sender(ename driver, sockaddr_in dest[MAX_REC_NUM],
+int rec_num,sockaddr_in src, double tspec_parms[NUM_OF_TPARMS],
+int sender_type, int sender_traffic, int trace_level, int start,
+int stop, ename stat, int bad_traffic, int bad_mean) stacksize (10000)
+{
+  message packet_to_channel request;
+  message packet_from_channel response;
+  int top_over_tag, delay, n, ipdatalen, ipheaderlen;
+  struct ip *ip_header;
+  char msg[MAX_PKT + sizeof(struct ip)];
+  char *start_of_message;
+  struct packet	inc_packet;
+  ename channel, dvmrp;
+  unsigned short dseed[3];
+  traffic_char sender_char;
+  clocktype timenow;
+  float real_time;
+  int on = 0;
+  int suc, i;
+  int queue_started = 0;
+  double r;
+  char fname[64];
+  char node_id[10];
+  char user_id[20];
+  int next_time;
+  float increment;
+  char IPA[17];
+  double nic,lognic,prodnic;
+  dseed[0]= dseed[1]= dseed[2]= src.sin_addr +10; /* since addr could be 0 */
+  next_time=10*TU_SEC;
+  delay = expo(SENDER_DELAY, dseed);
+  printIPAddress(src.sin_addr,IPA);
+
+  // Fill the traffic characteristics
+  for(i = 0; i < rec_num; i++)
+  {
+    sender_char.dest[i] = dest[i];
+    sender_char.id[i] = 1;
+  }
+
+  sender_char.stop = (clocktype)(stop*TU_MSEC);
+  sender_char.rec_num = rec_num;
+  sender_char.cur_rec_index = 0;
+  sender_char.cur_rec = dest[0];
+  sender_char.sender_type = sender_type;
+  sender_char.sender_traffic = sender_traffic;
+  sender_char.peak_rate = tspec_parms[0];
+  sender_char.on_period = tspec_parms[1] * TU_MSEC;
+  sender_char.packet_size = tspec_parms[2];
+  sender_char.beta = tspec_parms[3];
+  sender_char.off_period = tspec_parms[4] * TU_MSEC;
+  sender_char.gamma = tspec_parms[5];
+  sender_char.data_interval = (int) floor(sender_char.packet_size * TU_SEC / sender_char.peak_rate);
+  sender_char.last_on = (clocktype) 0;
+  sender_char.last_off = (clocktype) 0;
+  if(tspec_parms[7])
+  {
+    // if non zero then change dest at specified time
+    sender_char.next_dest = tspec_parms[6];		// next dest
+    sender_char.ctime = (clocktype) tspec_parms[7]; 	// when to switch
+    on = 1;
+  }
+  else
+    sender_char.next_dest = -1;
+  sender_char.status = OFF;
+
+  if(sender_char.sender_type == PARETO)
+  {
+    sender_char.on_location = sender_char.on_period * (sender_char.beta -1) / sender_char.beta;
+    sender_char.off_location = sender_char.off_period * (sender_char.gamma -1) / sender_char.gamma;
+    r = pc_erand(dseed);
+    sender_char.off_fin = simclock() + (clocktype)
+    ceil((sender_char.off_location)*pow(r,-1.0/(double)(sender_char.gamma)));
+  }
+
+  // Initialization
+  // Receive messages for channel and dvmrp entity
+  for (top_over_tag = 0; top_over_tag == 0;)
+  {
+    receive(local_entity le1)
+    {
+      switch (le1.proto_id)
+      {
+	case IPPROTO_DVMRP:
+	  dvmrp = le1.entity_name;
+	  break;
+	case IPPROTO_CHANNEL:
+	  channel = le1.entity_name;
+	  break;
+      }
+    }
+    or receive (top_over tp1)
+    {
+	top_over_tag = 1;
+    }
+  }
+
+  send ready{} to driver;
+
+  receive (start_sim ssmsg);
+
+  // Wait until 'start' time to start sending packets
+  if(start)
+    hold((clocktype)(start* TU_MSEC));
+
+  // Trigger first data packet
+  send data_timer{}
+    to self after sender_char.off_fin;
+
+  for (;;)
+  {
+    receive (data_timer dt)
+    {
+      timenow = simclock();
+      real_time = timenow/(float)TU_SEC;
+      if(!stop || (stop && (timenow < sender_char.stop)))
+      {
+	if ( on && timenow > sender_char.ctime)
+	{
+	   // Time to change destination
+	   dest[0].sin_addr = sender_char.next_dest;
+	   on = 0;
+	}
+	suc = send_datapacket(src, channel, &sender_char, dseed, trace_level, stat,0);
+	if (bad_traffic && timenow>=next_time)
+	{
+	  // we are generating bad traffic
+	  suc = send_datapacket(src, channel, &sender_char, dseed, trace_level, stat,1);
+	  increment=(float)rand()/INT_MAX;
+	  nic=(-1.0*bad_mean);
+	  lognic=log(1-increment);
+	  prodnic=nic*lognic;
+	  if (prodnic*TU_SEC<1)
+	    prodnic=1;
+	  next_time=timenow+(int)(prodnic*TU_SEC);
+	  }
+	}
+      }
+      or receive (Terminate tt)
+      {
+	break;
+      }
+   }
+} // Sender

@@ -1,0 +1,277 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <math.h>
+#include <assert.h>
+#include <string.h>
+
+#include "API.h"
+#include "messages.h"
+#include "tcp_app.h"
+#include "debug.h"
+
+static ConnInfo *
+search_conn(NodeTcpReceiver *node_ptr, int con_id);
+
+static ConnInfo *
+fill_conn_info(NodeTcpReceiver *node_ptr, ConnInfo info);
+
+static void
+print_node_stat(NodeTcpReceiver *node_ptr, clocktype end_sim_time, FILE *stat);
+
+/*
+ * Receive traffic from TCP sender.
+ */
+entity TCP_Receiver(ename driver, ADDRESS node_id, int trace_level, ename stat) stacksize(10000)
+{
+    /* node data */
+    NodeTcpReceiver node;
+
+    /* file that records the messages TCP_Receiver recvd */
+    FILE *out = NULL;
+
+    /* file that contains the statistics the receiver measures */
+    FILE *stat = NULL;
+
+    /* tempary variables */
+    int top_over_tag =0;
+    ADDRESS local_id;
+    short dest_port;
+    int conn_id, length;
+    char str[64];
+    ConnInfo *con_ptr;
+    int j;
+    int packets_received=0;
+    /*
+     * Initialize node information.
+     */
+    node.local_addr = node_id;
+    node.con_num = 0;
+    for (j = 0; j < MAX_CONNECTION_PER_NODE; j++)
+	{
+	    init_con(&(node.con_info[j]));
+	}
+
+
+	/*
+	 * Receive message for tcp entity.
+	 */
+	for (top_over_tag = 0; top_over_tag == 0;)
+	    {
+		receive(local_entity le1)
+		  {
+		      switch (le1.proto_id)
+			  {
+			  case IPPROTO_TCP:
+			      if(trace_level & INIT_TRACE)
+				  fprintf(out,"\nGOT local_entity tcp\n");
+
+			      node.tcp_entity = le1.entity_name;
+			      break;
+			  default:
+			      fprintf(stderr, "TCP_RECEIVER %u: unknown entity %d.\n", node.local_addr, (int)le1.proto_id);
+			      exit(-1);
+			  }
+
+		  }
+		or receive (top_over tp1)
+		  {
+		      if(trace_level & INIT_TRACE)
+			  fprintf(out,"\nGOT top_over\n");
+
+		      top_over_tag = 1;
+		  }
+	    }
+
+	send ready{} to driver;
+	receive( start_sim ss);
+	if(trace_level & INIT_TRACE)
+	    fprintf(out,"\nGOT start_sim\n");
+
+	/*
+	 * Listen at FTP and TELNET server port.
+	 */
+	send app_to_tcp_listen{
+	    node.local_addr, FTP_SERVER_PORT
+	      } to node.tcp_entity;
+
+	send app_to_tcp_listen{
+	    node.local_addr, TEL_SERVER_PORT
+	      } to node.tcp_entity;
+
+	for( ; ;)
+	    {
+		receive( tcp_to_app_listen_result ttalr1 )
+		  {
+		      if(trace_level & TCPRECEIVER_TRACE)
+			  {
+			      ctoa(simclock(), str);
+			      fprintf(out, "\n%s Listen (%u, %d)\n", str, ttalr1.node_id, ttalr1.server_port_num);
+			      if (ttalr1.server_port_num < 0)
+				  fprintf(out, "\n\tListen attempt failed!\n");
+			  }
+		  }
+		or receive( tcp_to_app_opened ttao1 )
+		  {
+		      ConnInfo info;
+
+		      /* received client's connect request */
+
+		      info.local_id  =   ttao1.l_id;
+		      info.local_port  = ttao1.l_port_num;
+		      info.foreign_id   = ttao1.f_id;
+		      info.foreign_port = ttao1.f_port_num;
+		      info.con_id   = ttao1.connection_id;
+		      info.t_conn_opened = simclock();
+
+		      if(trace_level & TCPRECEIVER_TRACE)
+			  {
+			      ctoa(simclock(), str);
+			      fprintf(out, "\n%s Opened T=%d", str, ttao1.type);
+			      fprintf(out, " (%u,%d,%u,%d, %d)\n", info.local_id, info.local_port, info.foreign_id, info.foreign_port, info.con_id);
+			  }
+
+		      if (info.con_id < 0)
+			  {
+			      if(trace_level & TCPRECEIVER_TRACE)
+				  fprintf(out, "\n\t Client's open request failed!\n");
+			      return;
+			  }
+
+		      con_ptr = fill_conn_info(&node, info);
+
+		      /*
+		       * Send close since the receiver doesn't have data to send,
+		       * but connection won't be completely closed until sender
+		       * initiates close request.
+		       */
+		      send app_to_tcp_close{
+			  info.local_id, info.con_id
+			    } to node.tcp_entity;
+
+		      if(trace_level & TCPRECEIVER_TRACE) {
+			  fprintf(out, "\nSENT app_to_tcp_close: (%u,C=%d) in tcp_to_app_opened\n", info.local_id, info.con_id);
+		      }
+		  }
+		or receive( tcp_to_app_data_recvd ttadr1 )
+		  {
+
+		      local_id = ttadr1.node_id;
+		      conn_id = ttadr1.connection_id;
+		      length  = ttadr1.length;
+
+		      con_ptr = search_conn(&node, conn_id);
+		      if (con_ptr == NULL)
+			  continue;
+
+		      if(trace_level & TCPRECEIVER_TRACE)
+			  {
+			      ctoa(simclock(), str);
+			      fprintf(out, "\n%s %u Recvd %d from %u\n", str, con_ptr->local_id, length, con_ptr->foreign_id);
+			  }
+		      packets_received++;
+		      con_ptr->byte_count += length;
+		      if (con_ptr->t_first_packet == (clocktype)0)
+			  con_ptr->t_first_packet = simclock();
+		      con_ptr->t_last_packet = simclock();
+
+		  }
+		or receive (tcp_to_app_closed ttac1)
+		  {
+
+		      local_id = ttac1.node_id;
+		      conn_id = ttac1.connection_id;
+		      if(trace_level & TCPRECEIVER_TRACE)
+			  {
+			      ctoa(simclock(), str);
+			      fprintf(out, "\n%s Closed T=%d, (%u,C=%d)\n", str, ttac1.type, local_id, conn_id);
+			  }
+
+		      con_ptr = search_conn(&node, conn_id);
+		      if (con_ptr == NULL)
+			  continue;
+
+		      if (con_ptr->t_conn_closed == 0)
+			  con_ptr->t_conn_closed = simclock();
+
+		      if(trace_level & TRACE_STAT)
+			  print_con_stat(con_ptr, simclock(), stat);
+
+		      init_con(con_ptr);
+		      node.con_num --;
+
+
+		  }
+		or receive (Terminate tt)
+		  {
+
+		      if(trace_level & TCPRECEIVER_TRACE)
+			  {
+			      ctoa(simclock(), str);
+			      fprintf(out, "\n%s Terminate\n", str);
+			      fflush(out);
+			  }
+		      fclose(out);
+
+		      if(trace_level & TRACE_STAT)
+			  print_node_stat(&node, simclock(), stat);
+		      printf("TCP receiver received %d packets\n",packets_received);
+		      fprintf(stderr, "TCP receiver %u exiting...\n", node.local_addr);
+		      break;
+		  }
+	    }
+}
+
+static ConnInfo *
+search_conn(NodeTcpReceiver *node_ptr, int con_id)
+{
+    int i;
+
+    for (i = 0; i < MAX_CONNECTION_PER_NODE; i++)
+	if (node_ptr->con_info[i].con_id == con_id)
+	    return &(node_ptr->con_info[i]);
+
+    return NULL;
+}
+
+static ConnInfo *
+fill_conn_info(NodeTcpReceiver *node_ptr, ConnInfo info)
+{
+    int i;
+
+    if (node_ptr->con_num == MAX_CONNECTION_PER_NODE){
+	fprintf(stderr, "TCP_RECEIVER %u: too many connections in node!\n", info.local_id);
+	exit(-1);
+    }
+
+    node_ptr->con_num ++;
+
+    /*
+     * Find an unused con_info and fill in info.
+     */
+    for (i = 0; i < MAX_CONNECTION_PER_NODE; i++)
+	{
+	    if (node_ptr->con_info[i].con_id == -1) break;
+	}
+
+    memcpy((void *)&(node_ptr->con_info[i]), (void *)&info, sizeof(info));
+
+    return (&(node_ptr->con_info[i]));
+}
+
+static void
+print_node_stat(NodeTcpReceiver *node_ptr, clocktype end_sim_time, FILE *stat)
+{
+    int j;
+    ConnInfo *con_ptr;
+
+    for (j = 0; j < MAX_CONNECTION_PER_NODE; j++)
+	{
+
+	    con_ptr = &(node_ptr->con_info[j]);
+	    if (con_ptr->con_id >= 0)
+		print_con_stat(con_ptr, end_sim_time, stat);
+	}
+
+    fflush(stat);
+    fclose(stat);
+}
