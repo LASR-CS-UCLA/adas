@@ -651,6 +651,10 @@ void start_simulation(int initial_seed, int trace_level) {
   for(j = 0; j < n_domains; j++)
         send local_entity{ IPPROTO_BGP, bgp, -1} to rip[j];
 
+ for(i = 0; i < n_domains; i++)
+	send local_entity{ IPPROTO_RIP, rip[i], -1} to bgp;
+  send top_over{} to bgp;
+
   for(i = 0; i < n_domains; i++)
      	send local_entity{ IPPROTO_IA, ia[i], -1 } to rip[i];
 

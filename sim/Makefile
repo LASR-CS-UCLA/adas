@@ -7,14 +7,14 @@ DEFINES = -DREADHAT
 
 .SUFFIXES: .pc .o .java .class .c .cpp
 
-CC = /h/users/sunshine/parsec/bin/pcc
+CC = /home/wangmq/parsec-dist/redhat-6.0/bin/pcc
 GCC = gcc
 CFLAGS =  -g -I./include
 CPPFLAGS = $(DEFINES)
 LDFLAGS = -L.
 #Java stuff
-JAVAC = /usr/bin/jdk1.3/jdk1.3/bin/javac
-JAVAINCL = -I/usr/bin/jdk1.3/jdk1.3/include -I/usr/bin/jdk1.3/jdk1.3/include/linux 
+JAVAC = /usr/java/jdk1.3/bin/javac
+JAVAINCL = -I/usr/java/jdk1.3/include -I/usr/java/jdk1.3/include/linux 
 
 SOCKLIB = -lsocket -lxnet 
 JAVALIB = -lJavaNativeSocket
@@ -358,8 +358,8 @@ ParsecSimulation.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/stda
 ParsecSimulation.o: /usr/include/bits/types.h /usr/include/libio.h
 ParsecSimulation.o: /usr/include/_G_config.h /usr/include/bits/stdio_lim.h
 ParsecSimulation.o: ./include/ParsecSimulation.h
-ParsecSimulation.o: /usr/bin/jdk1.3/jdk1.3/include/jni.h
-ParsecSimulation.o: /usr/bin/jdk1.3/jdk1.3/include/linux/jni_md.h
+ParsecSimulation.o: /usr/java/jdk1.3/include/jni.h
+ParsecSimulation.o: /usr/java/jdk1.3/include/linux/jni_md.h
 ParsecSimulation.o: ./include/Common.h ./include/Util.h /usr/include/assert.h
 ./TCP/in_pcb.o: /usr/include/stdio.h /usr/include/features.h
 ./TCP/in_pcb.o: /usr/include/sys/cdefs.h /usr/include/gnu/stubs.h
@@ -656,7 +656,7 @@ ParsecSimulation.o: ./include/Common.h ./include/Util.h /usr/include/assert.h
 ./include/messages.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/stdarg.h
 ./include/messages.o: /usr/include/bits/types.h /usr/include/libio.h
 ./include/messages.o: /usr/include/_G_config.h /usr/include/bits/stdio_lim.h
-./include/ParsecSimulation.o: /usr/bin/jdk1.3/jdk1.3/include/jni.h
+./include/ParsecSimulation.o: /usr/java/jdk1.3/include/jni.h
 ./include/ParsecSimulation.o: /usr/include/stdio.h /usr/include/features.h
 ./include/ParsecSimulation.o: /usr/include/sys/cdefs.h
 ./include/ParsecSimulation.o: /usr/include/gnu/stubs.h
@@ -665,7 +665,7 @@ ParsecSimulation.o: ./include/Common.h ./include/Util.h /usr/include/assert.h
 ./include/ParsecSimulation.o: /usr/include/bits/types.h /usr/include/libio.h
 ./include/ParsecSimulation.o: /usr/include/_G_config.h
 ./include/ParsecSimulation.o: /usr/include/bits/stdio_lim.h
-./include/ParsecSimulation.o: /usr/bin/jdk1.3/jdk1.3/include/linux/jni_md.h
+./include/ParsecSimulation.o: /usr/java/jdk1.3/include/linux/jni_md.h
 ./include/path.o: /usr/include/string.h /usr/include/features.h
 ./include/path.o: /usr/include/sys/cdefs.h /usr/include/gnu/stubs.h
 ./include/path.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/stddef.h

@@ -446,7 +446,7 @@ creator, FILE* chantrace)
 	} /* if EF packet, update input token buffer */
 
     /************* filtering done here ******************/
-
+/*
    send unicast_domain_query{
         my_id, lasthop, self
    } to stat;
@@ -524,11 +524,13 @@ creator, FILE* chantrace)
 		  } to stat;
 	    return;
 	}		 
+  */  
     //else
 	   // fprintf(chantrace, "TIME %d: Node %d got packet for %d forwarding \n", (int)(simclock()/(float)TU_SEC),my_id, iphdr.ip_dst); 
     
     /************ end of filtering **********************/
-/* added by Mengqiu on Aug 15. */  
+
+/* modified by Mengqiu on Nov. 16. */  
 /* First of all, we need to determine if dest and my_id is in the same domain. */
     send unicast_domain_query{
         my_id, destination, self
@@ -547,11 +549,32 @@ creator, FILE* chantrace)
     if (McastAddress(destination) == FALSE)
 	{
 
-         if(RoutingType==1){ /*RIP*/
+         if(ip_infop->nodes[index].ntype!=ROUTER_BORDER){ /*RIP*/
             /* send RIP routing query */
+	    if((cur_domain==0)&&(RoutingType==2)) /* the transit domain, need some special handling */
+	    {
+		send unicast_route_query{
+		  my_id, destination, self
+		} to ip_infop->BGPlayer;
+
+		receive (unicast_route ur)
+		{
+		  if(ur.flags == 1){
+		 	numPacketsDropped++;
+		  	send report_dropped{
+		    		2, my_id
+		  	} to stat;
+		  	return;
+		   }
+
+		  destination = ur.egress_router;
+		}
+	    }
+
             send unicast_route_query{
                 my_id, destination,  self
                   } to ip_infop->RIPlayer[cur_domain];
+	    destination = iphdr.ip_dst;
 
             receive (unicast_route ur1)
               {
@@ -582,16 +605,17 @@ creator, FILE* chantrace)
             /* else, cache failed */
             /* disabled */
           } /* end of RIP query */
-         else { /* added by Mengqiu on Aug 15. */
-            /* BGP query */
+         else  /* modified by Mengqiu on Nov 16. */
+               /* BGP query */
             if(ip_infop->nodes[index].ntype == ROUTER_BORDER){
+		if(RoutingType==1){ //which means receiving packets from outside
                 send unicast_route_query{
                   my_id, destination, self
-                } to ip_infop->BGPlayer;
+                } to ip_infop->RIPlayer[cur_domain];
                   
                 receive (unicast_route ur1)
                 {
-                  if (ur1.flags == 1) /* removed route */
+                  if (ur1.flags == ROUTE_EXPIRED) /* expired route */
                       {
                         numPacketsDropped++;
                         send report_dropped{
@@ -604,52 +628,51 @@ creator, FILE* chantrace)
                   ip_infop->nodes[index].cache_misses++;
                   nexthop = ur1.nexthop;
                   erouter = ur1.egress_router;
-              } /* receive */
-            /* else, cache failed */
-            /* disabled */ 
-            }
-            else{
-            /* send border router query to determine which routers are BGP routers in the domain. */
-            send bgp_routers_query{
-                ip_infop->nodes[index].domain_id, self
-            } to ip_infop->BGPlayer;
-                 
-            receive(bgp_routers_reply br){
-                message unicast_route best;
-                for(i = 0; i < br.num_brouter; i++){
+		  if (ur1.cost>=ROUTING_BELLMANFORD_INFINITY)
+		   {
+			send report_dropped{
+				2, my_id
+			} to stat;
+			return;
+		   }
+
+                } /* receive */
+    	          /* else, cache failed */
+        	  /* disabled */ 
+             }
+            else // means receiving a packet from inside to outside, should use default_entry
+		{
                    send unicast_route_query{
-                        my_id, br.brouters[i], self
-                   } to ip_infop->RIPlayer[cur_domain];
-                          
-                receive(unicast_route ur){
-                   if (i == 0)
-                        best = ur;
-                   else if(ur.cost<best.cost)
-                         best = ur;
-			else if((ur.cost==best.cost)&&(ur.nexthop<best.nexthop))
-				best = ur;
-                 }
-                }
-		if(br.num_brouter==0) best.cost = 16;		
- 		ip_infop->nodes[index].route_cache = best;
-                ip_infop->nodes[index].cache_misses++;
-                nexthop = best.nexthop;
-                erouter = best.egress_router;
+                        my_id, destination, self
+                   } to ip_infop->BGPlayer;
+                  
+	          receive(unicast_route ur1){
+		     if(ur1.flags == 1) /* removed route */
+		     {
+			numPacketsDropped++;
+                        send report_dropped{
+                                2, my_id
+                          } to stat;
+                          return;
+                      }
+
+         	     ip_infop->nodes[index].route_cache = ur1;
+                     ip_infop->nodes[index].cache_misses++;
+                     nexthop = ur1.nexthop;
+                     erouter = ur1.egress_router;
 		
-            }
-           }
+	            }
+              }
           }   /* DONE */
    	    /* find outgoing link */
-
-            if(ip_infop->nodes[index].route_cache.cost!=16){
-            for (i = 0; i < ip_infop->nodes[index].num_of_interfaces; i++)
+           for (i = 0; i < ip_infop->nodes[index].num_of_interfaces; i++)
                 if(ip_infop->nodes[index].links[i].dest == nexthop)
                     {
                         n_id = i;
                         break;
                     }     
           
-            if(i==ip_infop->nodes[index].num_of_interfaces)
+          if(i==ip_infop->nodes[index].num_of_interfaces)
                 {
                    numPacketsDropped++;
                     send report_dropped{
@@ -658,13 +681,7 @@ creator, FILE* chantrace)
                     return;
                 }
 		
-            } /* added by mengqiu on Aug 23. */
-            else { numPacketsDropped++;
-                   send report_dropped{
-                        2, my_id
-                   } to stat;
-                  return;
-             }
+
        	    /* For EF packets, update the Egress router struct  and if
              * next hop is in different domain update the neighbor data struct */
 
@@ -1279,6 +1296,41 @@ int enqueue_packet(iplayer_info *ip_infop,  ADDRESS my_id, ADDRESS dest, struct 
 	    return 0;
 	}	/* if, EF packet */
 
+#ifdef TUNNEL
+    if (ipp == IPPROTO_IPIP)
+	in_ipp = payload[9]; /* protocol of inner IP packet */
+
+    if ((ip_infop->nodes[node_id].links[link_id].blocked) &&(ipp == IPPROTO_RSVP || ipp == IPPROTO_ROUTE || ipp == IPPROTO_RSVP_ROUTE || ipp == IPPROTO_RSVP_TUN_ROUTE || (ipp == IPPROTO_IPIP &&  (in_ipp == IPPROTO_ROUTE || in_ipp == IPPROTO_RSVP)))) 
+	{
+	    pkt.ip_header = iphdr;
+	    bcopy(payload, pkt.payload, size);
+	    pkt.size = size; 
+	    pkt.sender_id = my_id;
+	    pkt.recver_id = dest;
+	    
+	    if (ip_infop->nodes[node_id].links[link_id].sbuffer_full) 
+		{
+		    return TAIL_DROP;
+		}
+      
+	    ip_infop->nodes[node_id].links[link_id].special_buffer = pkt;
+	    ip_infop->nodes[node_id].links[link_id].sbuffer_full = 1;
+	    
+	    ip_infop->nodes[node_id].links[link_id].status = ACTIVE;
+	    ip_infop->nodes[node_id].links[link_id].next_pkt_type = EF_PKT;
+
+	    dl_transmit_packet(ip_infop, my_id, dest, node_id, link_id, tracep, stat);
+
+	    if (pkt.ip_header.seqnum>0 && pkt.ip_header.seqnum<seqnum)
+		{
+		    send queue_packet{
+			2,my_id,ENQUEUE
+			  } to stat;
+		    numPacketsQueued++;
+		}
+	    return 0;
+	}
+#endif /* TUNNEL */
 
     if(ip_infop->nodes[node_id].links[link_id].que_type == RED) 
 	{
