@@ -379,7 +379,12 @@ JNIEXPORT jint JNICALL Java_ParsecSimulation_NativeQuitSimulation (JNIEnv *env, 
     printf("Native: QuitSimulation\n");
 
     if(s == -1)
+    {
+	req.type = QUIT;
+	s = SendRequest(&req, gPort);
+	//perror("No socket");
 	return;
+    }
     req.type = QUIT;
 
     write_data(s, (char *)&req, sizeof(Request));
