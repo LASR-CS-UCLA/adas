@@ -279,7 +279,6 @@ void check_request(int s, int seed, int trace_level)
 		else
 		{
 		    Nodes[n_nodes].type = ROUTER_BORDER;
-		    printf("Addign border router %d\n",n_nodes);
 		}
 		Nodes[n_nodes].domain = req.domain;
 		
