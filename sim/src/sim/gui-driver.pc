@@ -214,7 +214,7 @@ int from_table_policy, int bad_traffic, int bad_mean)
       si=find_gui_node(Nodes,n_nodes,req.source);
       ri=find_gui_node(Nodes,n_nodes,req.address);
       for(i=0;i<Nodes[si].num_of_rec; i++)
-	if (Nodes[si].dest_sin_addr[Nodes[si].num_of_rec]==req.address)
+	if (Nodes[si].dest_sin_addr[i]==req.address)
 	  break;
       if (i==Nodes[si].num_of_rec)
       {
@@ -301,6 +301,7 @@ int from_table_policy, int bad_traffic, int bad_mean)
 
       rep.which = Nodes[n_nodes].id = currentID;
       Nodes[n_nodes].address = req.address;
+      printf("Added router %f\n",req.address);
       n_nodes++;
       write_data(s, (char *)&rep, sizeof(Reply));
       currentID++;

@@ -1055,8 +1055,6 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 
 					new StatusViewer("/var/tmp/rsvpd.log."+ ((Router)pick).externalID);
 
-				// For Mobile RSVP: pressing right button on receiver 
-				// opens prompt to choose new Foreign agent
 				if (pick.isReceiver() && 
 						evt.getModifiers() == InputEvent.BUTTON3_MASK) {
 					MoveReceiver mr = new MoveReceiver(g, pick.externalID);

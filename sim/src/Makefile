@@ -119,7 +119,7 @@ gui: $(JAVA_GUI)
 	$(JAVAC) $<
 
 clean: FORCE
-	$(RM) ../bin/irlsim ../bin/*.class gui/*.class $(OBJS) rsvp_vers.* *.so core *.core sim/*.pi ./sim/TCP/*.pi ./sim/rip/*.pi ./sim/bgp/*.pi ./sim/incoming/*.pi *% *~
+	$(RM) ../bin/irlsim ../bin/*.class gui/*.class $(OBJS) rsvp_vers.* *.so core *.core sim/*.pi ./sim/tcp/*.pi ./sim/rip/*.pi ./sim/bgp/*.pi ./sim/incoming/*.pi *% *~
 
 FORCE:
 

@@ -19,33 +19,11 @@ public void setPrefix(long prefix)
 public void setMask(int mask)
 {
 	Mask=mask;
-        String temp="";
-        int prefix=(int)(IP_Prefix.toLong());
-        int conv=0;
-        for (int i=0;i<mask;i++)
-		temp=temp+"1";
-        for (int i=0;i<32-mask;i++)
-		temp=temp+"0";
-        for (int i=31;i>=0;i--)
-	{
-	  	if (prefix/Math.pow(2,i)>=1)
-                {
-	  	    prefix=prefix-(int)Math.pow(2,i);
-		    if (temp.charAt(31-i)=='1')
-		    {
-			conv=conv*2+1;
-		    }
-		    else
-		    {
-		 	conv=conv*2;
-		    }
-		}
-		else
-		{
-	 	conv=conv*2;
-		}
-        }
-   IP_Prefix.setAddress(conv);
+        long prefix = IP_Prefix.toLong();
+        long conv = (long)(Math.pow(256,3)-1);
+	conv = conv << (32-mask);
+	prefix = prefix & conv;
+   	IP_Prefix.setAddress(prefix);
 }
 
 public long getPrefix()

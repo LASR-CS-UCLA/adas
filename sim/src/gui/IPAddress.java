@@ -49,6 +49,7 @@ public void PrintIPAddress()
 public String ParseIPAddress(String rest)
 {
         int rec_pos;
+	String address = rest;
         String add1, add2, add3, add4;
  
         rec_pos = rest.indexOf(".");

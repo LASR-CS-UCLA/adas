@@ -61,8 +61,6 @@ TextListener, WindowListener, ComponentListener
 
   public Graph(int port, String debugArgs[]) {
     	super("IRLsim");
-
-
 		Dimension panel_dim;
 		String version;
 		Toolkit toolkit = getToolkit ();
@@ -78,17 +76,9 @@ TextListener, WindowListener, ComponentListener
 			my_panel.start();
 			try {
 				FileInputStream x = new FileInputStream(debugArgs[1]);
-				FileOutputStream out = new FileOutputStream("filelog.txt");
 				InputStreamReader y = new InputStreamReader(x);
-				DataOutputStream output = new DataOutputStream(out);
 				BufferedReader input = new BufferedReader(y);
 				version = input.readLine();
-				output.writeInt(100);
-	  			output.writeChars(debugArgs[1]);
-				output.flush();
-				output.close();
-				out.flush();
-				out.close();
 				if(version.startsWith("V2"))
 					LoadTopology_V2(debugArgs[1]);
 				x.close();
@@ -674,6 +664,7 @@ TextListener, WindowListener, ComponentListener
 	  FileDialog f;	
 
 	  f = new FileDialog(this, "Load Topology", FileDialog.LOAD);
+   	  f.setDirectory("../topologies");
 	  f.addComponentListener(this);
 	  f.show();	                        // Display the dialog and block.
 	  
@@ -817,6 +808,7 @@ TextListener, WindowListener, ComponentListener
 		 
 		 System.out.println("Graph.SaveTopology was called");
 		 f = new FileDialog(this, "Save Topology", FileDialog.SAVE);
+   	  	 f.setDirectory("../topologies");
 		 f.show();                        // Display the dialog and block.
 		 try {
 				 String filename = f.getDirectory();   // Get the user's response

@@ -7,6 +7,7 @@
 
 #include <stdio.h>
 #include "ParsecSimulation.h"
+#include <limits.h>
 #include "Common.h"
 #include "Util.h"
 #include <math.h>
@@ -240,7 +241,8 @@ JNIEXPORT jint JNICALL Java_ParsecSimulation_NativeRemoveReceiver
  */
 
 JNIEXPORT jint JNICALL Java_ParsecSimulation_NativeAddRouter
-(JNIEnv *env, jobject obj, jint router_type, jint domain, jint domaintype, jlong address)
+(JNIEnv *env, jobject obj, jint router_type, jint domain, 
+jint domaintype, jlong address)
 {
   Request r;
   int s;
@@ -253,7 +255,6 @@ JNIEXPORT jint JNICALL Java_ParsecSimulation_NativeAddRouter
   r.domain = domain;
   r.domaintype = domaintype;
   r.address = address;
-  //printf("PC.c router address %d\n",address);
   s = SendRequest(&r, gPort);
   ReceiveReply(s, (char *)&r, sizeof(Reply));
   return r.which;
@@ -509,16 +510,16 @@ void PassSimDataToJava(Request req, JNIEnv *env)
 void printIPAddress(long na, char* IPA)
 {
   int q, r,l, len=0,t;
-  q=na/(int)pow(256,3);
-  r=na-q*(int)pow(256,3);
+  q=na >> 24;
+  r=na & ((int)pow(256,3)-1);
   if (q)
     l = 1+(int)(log(q)/log(10)); 
   else 
     l = 1;
   sprintf(IPA,"%d.",q); 
   len += (l+1);
-  q=r/(int)pow(256,2);
-  r=r-q*(int)pow(256,2);
+  q=r >> 16;
+  r=na & ((int)pow(256,2)-1);
   sprintf(IPA+len,"%d.",q); 
   if (q)
     l = 1+(int)(log(q)/log(10)); 
@@ -526,8 +527,8 @@ void printIPAddress(long na, char* IPA)
     l = 1;
   len+=(l+1);
 
-  q=r/256;
-  r=r-q*256;
+  q=r >> 8;
+  r=na & 255;
   sprintf(IPA+len,"%d.",q);
   if (q)
     l = 1+(int)(log(q)/log(10)); 
