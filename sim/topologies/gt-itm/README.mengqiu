@@ -1,0 +1,19 @@
+1. About the convertors I wrote:
+   (1) sgb2link: convert .gb files to .top files, in which we use node
+number to identify a node;
+   (2) sgb2save: convert .gb files to .save files, in which we use real IP
+address and assign a Prefix to a domain.
+ 
+2. About the topologies I generated for experiments:
+   (1) Single-domain topologies: they are under
+	/topologies/gt-itm/sample-graphes/rand/myspec/
+	And there are 100 specifcation files and uner topo/ there are 100
+topologies in .top format.
+	In that directory, there is also a shell script named RUN, which
+can be used to generate topology files in batch way.
+
+   (2) Multiple-domain topologies: they are under
+	/topologies/gt-itm/sample-graphes/ts/myspec/
+	And there are 10 specification files and under topo/ there are 100
+topologies in .top format.
+

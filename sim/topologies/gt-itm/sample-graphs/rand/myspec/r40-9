@@ -1,0 +1,4 @@
+# <method keyword> <number of graphs> [<initial seed>]
+# <n> <scale> <edgemethod> <alpha> [<beta>] [<gamma>]
+geo 1 47
+40 25 3 0.2 
