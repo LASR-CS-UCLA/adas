@@ -1,0 +1,312 @@
+                          From  Algorithm
+                                                    October 2000
+
+Abstract
+
+   This document describes how to set up a From table at a router,
+   by which a router can validate a packet by checking the source
+   address of the packet.
+
+Table of Contents
+
+   1. Introduction
+   2. From Algorithm - The Main Flow
+   3. From Algorithm - From Table Construction
+   4. Summary
+
+1. Introduction
+
+   Security attacks with forged source addresses have been very popular
+   over Internet.  Source address validation at routers is proposed.
+   While a router has a "to" table to decide along which interface to
+   forward a packet based on destination address, source validation 
+   necessitates a "from" table at a router to determine from which
+   interface that a packet should arrive based on source address.
+   This "from" table is particularly necessary when the routing behavior
+   is asymmetric, that is, the route from a first place to a second is
+   not the same as the route from the second to the first.
+
+   This document describes an algorithm to construct "from" tables.
+   More issues at enhancement level will be addressed separately.  Such
+   issues include compatibility with traditional routers, security of the
+   algorithm itself, aggregation of "from" table, tunneling issues when
+   using filtering, reliability, and so forth.
+
+   The main idea of this algorithm, usually cited as "from algorithm",
+   is to let a router to signal other routers what specific interfaces
+   that legitimate packets will arrive.  Such signaling message is called
+   "from update".  A "from update" from a router to another travels
+   exactly the same route as an IP packet from this router to the same
+   destination, crossing the same chain of routers.  Upon receiving a
+   "from update", a router can determine the correct from interface for
+   some given address spaces, or prefixes (address space and prefix are
+   two interchangeable terms below).  A router establishes its "from"
+   table based on all "from updates" it has received.
+
+1.1 "to" table
+
+   Each "from update" from a router is composed based on the "to" table of
+   the router and travels along the same route as an IP packet would.
+   Each "to" entry of the "to" table is assumed in the following format:
+         +------+-------+
+         |  D   |   i   |  
+         +------+-------+
+   where D is an address prefix, i is one of serveral interfaces of the router.
+   D can be * as in the default TO entry: 
+         +------+-------+
+         |  *   |   i   |  
+         +------+-------+
+
+   Corresponding to each "to" entry (including the default "to" entry),
+   "from updates" will be composed and sent out.  Each "to" entry has two
+   status--"todo" or "done".  "Todo" means this "to" entry needs to be
+   handled; "done" means this "to" entry has been handled;
+
+1.2 "from" table
+
+   "From" table at a router is maintained in a tree form.  Each node on the
+   tree is an address space, and all nodes together covers the address
+   space that this router can validate.  
+
+   The reason to keep "from" table in a tree form is as following.  Along
+   the path that an IP packet flows towards its destination, the packet
+   crosses a chain of routers, each of which has a designated address
+   space, thus a chain of address spaces.  Apprently, all address spaces
+   on a chain ending at a specific router share the same "from" interface
+   at the router.  And all chains ending at the router form a tree
+   altogether.
+
+   Directly under the root of the tree, there can be several subtrees,
+   each of which is associated with a particular "from" interface.  When
+   an IP packet is received, its source address is used as an index to search
+   the tree.  If a matching node is found, the "from" interface associated
+   with this node's subtree is deemed as the valid interface for this IP
+   packet.
+
+   Each node on the tree has a low priority or high priority.  More
+   details on this will be given later.
+
+1.3 *-set
+
+   The "to" table at a router can not have regular "to" entries for every
+   destination.  A default "to" entry specifies where to forward a packet
+   when a router is not "for sure" according to regular "to" entries,
+   handing over the "trouble" to a default router.  *-set in this default
+   router is thus used to include the source address space for such a
+   packet, which can be the designated address spaces of the router
+   in question and the router's own *-set.  This default router can also
+   be the default router for other neighboring routers.
+
+1.4 "From update"
+
+   "From update" is in the following format:
+               +--------------------------------+
+               |           destination          |
+               +--------------------------------+
+               |      chain of address spaces   |
+               +--------------------------------+
+               |       combination of *-set     |
+               +--------------------------------+
+               |              flags             |
+               +--------------------------------+
+
+    destination 
+         - an IP address space
+
+    chain of address spaces
+         - with a chain of routers that this "from update" has passed
+           through, each element of the chain of address spaces is the
+           designated address space of one of such routers.
+
+    combination of *-set
+         - along the way of this "from update", each router has a *-set.
+           This field is the combination of all *-sets of those routers
+           that have seen and processed this "from update".
+
+    flags 
+         - aggregation flag(a): whether this "from update" aggregatable.
+               a=1 - yes           
+               a=0 - no ( it is read only )
+
+           When a router receives a "from update", this router may have
+           a same "to" entry as the "to" entry used by the sender of this
+           "from update".  If this router has not sent out its own "from
+           update" for this "to" entry yet, it can aggregate its own
+           information into this "from update", instead of creating its
+           own "from update".  Similar things can happen at downstream
+           routers later on over this "from update".  Otherwise, if this
+           router has already sent out its own "from update", which itself
+           can be aggregated downstream if possible, no aggregation needs
+           to be done on this "from update" from now on, and it can be
+           forwarded toward destination being intact. 
+
+
+2. From Algorithm - The Main Flow
+
+   The From algorithm at a router is a loop--it iterates through every
+   "to" entry of the "to" table.  Inside the loop, it composes and sends
+   "from update" for each "to" entry if necessary, processes received
+   "from updates" from other routers, and builds and revises its "from"
+   table.
+
+   The following are the steps inside the loop.  It is basically written
+   in pseudo code form, where R represents the router on which the
+   algorithm is running, S is R's designated address space, S* is R's
+   *-set.
+
+   Each "to" entry, regular or default, is initially in state "todo" when
+   newly added or updated.
+
+   [1] Given a regular "to" entry (D,i) 
+       if ( status(D,i) == "todo" ) {   /* not processed yet */
+          compose "from update"(D, <S>, S*, a=1) and send out via interface i,
+          status(D,i) = "done";
+       }
+
+   [2] For a deleted "to" entry (D, i), with the default entry (*, i'),
+       if (i'==i) {
+          nothing to do;
+       } else {
+          /*
+	   * deletion of (D,i) has the same effect as adding a new "to"
+	   * entry (D, i')
+	   */
+          compose "from update"(D, <S>, S*, a=1) and 
+	  send out via interface i';
+       }
+
+   [3] Given the default entry (*, i)
+       if ( status(*,i) == "todo" ) {
+           compose "from update"(*, <S>, S*) and send out via interface i;
+           status(*,i) == "done"
+       }
+       /*
+        * Note this step can be combined with step 1 in fact.  Here it is
+        * written as a separate step to emphasize the default "to" entry
+        * handling.
+        */
+
+   [4] When receiving a "from update",
+
+       revise the From table at R based on this "from update" (see section 3); 
+
+       if "from update" is ( *, <S'>, S'* ) {
+          S* = S* U {S'} U S'*
+          if (S* is changed) {
+             reset the status of each "to" entry to "todo";
+          }
+       } else {
+          "from update" is (D', <S1, S2, ..., Sn>, (S1*) U ... (Sn*), a)
+
+          if ( this is the final hop for D' ) 
+             return
+
+          find the longest "to" entry matching D' at R, say (D, i) 
+          
+          if (D == D') {
+             /*
+              * Same "to" entry exists at R as the "to" entry that is used
+              * to compose the received "from updates" at another router.
+              */
+             if ( a == 1 ) {
+                /* this "from update" is aggregatable */
+
+                if ( status(D,i)== "todo" ) {
+                    /* aggregate R's own "from update" into this one */
+                    "from update" = (D, <S1, S2, ..., Sn, S>, S1* U ... Sn* U S*, a=1)
+                    status(D,i) = "done"
+                } else {
+                    /*
+                     * R has handled this "to" entry and sent out its own
+                     * "from updates".  No aggregation is necessary downstream on
+                     * this "from update" any more, so mark the
+		     * aggregation unaggregatable.
+                     */
+                    "from update" = (D, <S1, S2, ..., Sn, S>, S1* U ... Sn* U S*, a=0)
+                }
+             }
+          }
+
+          forward "from update" via interface i;
+     }
+
+
+3. From Algorithm -  From Table Construction
+
+    "From" table as a tree at a router is initially just the root itself.
+    And the valid "from" interface for the router's designated address spaces
+    can be easily determined, so such information can be added to the tree
+    easily.  Then the tree is revised each time a "from update" is received.
+
+    If an "from update" is in the form of (*, <S'>, S'*) and comes from
+    interface i {
+       
+       create a subtree with a single node directly under the root of the
+       tree, and associate it with interface i.  This node represents
+       the address space (S' U S'*).  A low priority is assigned for this
+       subtree, since this node corresponds to the default route that is
+       only taken as last resort by a packet from (S' U S'*) to this
+       router.  Two low-priority subtrees associated with same interface
+       can be merged into one.
+
+       /*
+        * By doing above, for an IP packet with source address belonging
+        * to (S' U S'*), the valid "from" interface should be i, unless on
+        * the tree there is another node with high priority.
+        */
+
+    } else {
+      /*
+       * "from update" is in the form of (D', <S1, S2, ..., Sn>, (S1*) U ... (Sn*), a)
+       *  and comes from interface i.
+       */
+
+      /*
+       * Graft a new branch Sn->...->S2->S1 into the tree, so that a
+       * packet from (S1 U ... U Sn ) should come from interface i.
+       */    
+       for (i=n; i>0; i-- ) {
+          if ( Si does not exist in the F-tree ) {
+             if (i==n) {
+                graft Sn under the root directly, and associate interface
+                i with the new subtree Sn, with high priority.
+             } else {
+                link Si under S(i+1);  Si is marked high priority.
+             }
+          } else {
+             /* graft (cut and paste) the subtree rooted at Si if needed. */
+             if ( i == n ) {
+                if ( currently Sn is not associated with interface i )
+                   graft the subtree rooted at Sn directly under the root, and
+                   associate interface i with the subtree Sn.
+             } else {
+                graft the subtree rooted at Si "to" be directly under S(i+1). 
+             }
+          }
+        } /* end of loop */
+
+        /*
+         * Also need to make sure the valid "from" interface for a packet
+         * from (S1*) U ... (Sn*) should be interface i, unless overriden by
+         * any other high priority nodes on the tree.
+         */
+        create a node representing the space of (S1*) U ... (Sn*), graft
+        it under the root, and associate it with the interface i and low
+        priority.
+    }
+
+4. Summary
+
+   Address validation at each router relies on a "from" table.  This
+   document described how to construct such a "from" table.  "From update"
+   as signaling message used in this "from" algorithm, its composition,
+   forwarding and processing are discussed.  This algorithm gains
+   flexibility by purely based on "to" tables at routers without
+   considering link or node failures or other low-level changes, which  
+   is automatically handled by whatever routing protocols underneath.
+   This algorithm also provides accuracy by enforcing a "from update" to
+   flow along the same path as an IP packet would.  Moreover, the bandwidth
+   incurred by this algorithm is only triggered by changes of "to" table,
+   implying low bandwidth comsumption with non-drastic "to" table changes.
+
+                                                                       [end]
