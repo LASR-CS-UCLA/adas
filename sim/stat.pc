@@ -48,7 +48,9 @@ entity Statistics(ename driver)
     long IA_bandwidthCost=0;
     long RIP_bandwidthCost=0;
     long BGP_bandwidthCost=0;
-
+    long RIP_table=0;
+    long BGP_table=0;
+	
     stattrace=fopen("traces/statistics.txt","w");
     pptrace=fopen("traces/paper.txt","a");
     
@@ -147,16 +149,17 @@ entity Statistics(ename driver)
 			receive (RIP_bandwidth_cost rip)
 			{
 				RIP_bandwidthCost+=rip.cost;
-				//TreeSize+=iac.tree_size;
-				//TableSize+=iac.table_size;
+				RIP_table+=rip.store;
 			}
 		  }
 		receive (BGP_bandwidth_cost bgp)
 		{
 			BGP_bandwidthCost+=bgp.cost;
+			BGP_table+=bgp.store;
 		}
 		  TreeSize/=domains;
 		  TableSize/=domains;
+	          RIP_table/=domains;
 		  fprintf(stattrace,"***************** STATISTICS **********************\n"); 
 		  fprintf(stattrace,"** Senders: \n");
 		  for(i=0;i<node_count;i++)
@@ -214,8 +217,8 @@ entity Statistics(ename driver)
 		  fprintf(stattrace,"Total RIP bandwidth cost: %d\n",RIP_bandwidthCost);
 		  fprintf(stattrace,"Avg tree size: %d\n",TreeSize);
 		  fprintf(stattrace,"Avg table size: %d\n",TableSize);
-		  fprintf(pptrace,"%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n",node_count,packetsSent,packetsBadSent,packetsReceived,packetsDropped,
-			packetsTTLDropped,packetsSpamDropped,IA_bandwidthCost,TreeSize,TableSize, RIP_bandwidthCost+BGP_bandwidthCost);
+		  fprintf(pptrace,"%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n",node_count,packetsSent,packetsBadSent,packetsReceived,packetsDropped,
+			packetsTTLDropped,packetsSpamDropped,IA_bandwidthCost,TreeSize,TableSize, RIP_bandwidthCost+BGP_bandwidthCost,RIP_table,BGP_table);
 		  fprintf(stattrace,"\n*************** END STATISTICS *******************\n"); 
 
 	      }
