@@ -643,7 +643,6 @@ creator, FILE* chantrace)
            }
           }   /* DONE */
    	    /* find outgoing link */
-	    fprintf(chantrace, "to %d \n",nexthop);
 
             if(ip_infop->nodes[index].route_cache.cost!=16){
             for (i = 0; i < ip_infop->nodes[index].num_of_interfaces; i++)

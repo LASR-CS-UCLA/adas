@@ -961,7 +961,7 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
 		  	  send Upcall{
 		      		TIME, -1, self, 0, 0, 0, simclock()
 		  	  } to self after GUI_TIMER_INTERVAL;
-                         //continue;
+                         continue;
 		      } 
 		  else 
 		      {
@@ -980,7 +980,7 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
 		      }
 	  
 		  if (!nogui && event.time_now - start < internal_steps)
-			  if(rep.type == DATA || rep.type==FAILED) 
+			  if(rep.type == DATA || rep.type==FAILED || rep.type == RECOVERED) 
 			      {
 			  	  rep.cost = simclock()/TU_SEC;
 				  write_data(sock, (char *)&rep, sizeof(Request));

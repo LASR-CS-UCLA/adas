@@ -42,6 +42,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 	DATA = 11,
 	TIME = 12,
 	FAILED = 10,
+	RECOVERED = 15,
 	TOPOLOGY = 14,
 	RSVP_MAX_MSGTYPE = 13;
 

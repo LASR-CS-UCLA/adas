@@ -195,7 +195,7 @@ class ParsecSimulation {
 				graph.batch_time = time_now;
 			return;
 		}
-		else if (message_type == GraphPanel.DATA || message_type == GraphPanel.FAILED)
+		else if (message_type == GraphPanel.DATA || message_type == GraphPanel.FAILED || message_type == GraphPanel.RECOVERED)
 		{
 		// compare with edges currently there:
 		for (x = 0; x < panel.nedges; x++) {
@@ -212,10 +212,16 @@ class ParsecSimulation {
                 	panel.edges[x].has_packet = true;
                 	panel.edges[x].srcnode = srcnode;
 		}
-		else
+		else if (message_type == GraphPanel.FAILED)
 	        {
 			panel.edges[x].edge_color = Color.magenta;
 			panel.edges[x].is_visible = false;
+			panel.changed=true;
+		}
+		else
+	        {
+			panel.edges[x].edge_color = Color.black;
+			panel.edges[x].is_visible = true;
 			panel.changed=true;
 		}
 		}
