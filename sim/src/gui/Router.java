@@ -16,7 +16,6 @@ class Router extends Node {
 		domain_num = domain;
 		domain_type = domaintype;
 		rtype = router_type;
-  System.out.println("Created domain type "+domain_type);
 		if (this.rtype == IROUTER) {
 				fixedColor = nodeColor = new Color(0, 200, 200);
 	  
@@ -45,7 +44,6 @@ class Router extends Node {
 
 	router_info = lbl;
 	router_info += ",";
-        System.out.println("Domain type "+domain_type);
         if (domain_type==1)
 		router_info += "S";
 	else

@@ -354,7 +354,6 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
     e.max_thres = max_thres;
     e.quesize = quesize;
     e.pquesize = pquesize;
-    System.out.println("from "+e.from+" to "+e.to);
     if ((e.from == -1) || (e.to == -1))
       return;
 		// check to see if edge is already there:

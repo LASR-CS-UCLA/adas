@@ -301,7 +301,6 @@ int from_table_policy, int bad_traffic, int bad_mean)
 
       rep.which = Nodes[n_nodes].id = currentID;
       Nodes[n_nodes].address = req.address;
-      printf("Added router %f\n",req.address);
       n_nodes++;
       write_data(s, (char *)&rep, sizeof(Reply));
       currentID++;
@@ -816,9 +815,9 @@ ParsecStatistics);
   {
     send start_sim{} to ParsecTcpReceivers[i];
   }
-  send Upcall{
-    TIME, -1, self, 0, 0, 0, simclock()
-    } to self after GUI_TIMER_INTERVAL;
+//  send Upcall{
+//    TIME, -1, self, 0, 0, 0, simclock()
+//    } to self after GUI_TIMER_INTERVAL;
 } // end start_simulation()
 
 
@@ -841,6 +840,7 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
   {
     receive (Upcall event)
     {
+      //printf("Type %d time %d\n",event.message_type, event.time_now);
       if(event.message_type == TIME)
       {
 	rep.type = event.message_type;
@@ -850,7 +850,7 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
 	send Upcall{
 	  TIME, -1, self, 0, 0, 0, simclock()
 	  } to self after GUI_TIMER_INTERVAL;
-	continue;
+	//continue;
       }
       else
       {
@@ -859,7 +859,7 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
 	rep.source = event.fromnode;
 	rep.dest[0] = event.tonode;
       }
-
+   
       if (!nogui && event.time_now - start < internal_steps)
 	if(rep.type == DATA || rep.type==FAILED || rep.type == RECOVERED)
 	{
@@ -868,6 +868,7 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
 	  write_data(sock, (char *)&rep, sizeof(Request));
 	  continue;
 	}
+      //printf("now %d start %d steps %d\n",event.time_now, start, internal_steps);
       if (event.time_now - start >= internal_steps)
       {
 	read_data(sock, (char *)&rep, sizeof(Request)); // supposedly next request for Nsteps
@@ -927,14 +928,14 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
 
 	  send reroute_request{rep.dest[0], rep.cost} to ParsecReceivers[who-1];
 	}
-	start = simclock();
-	internal_steps = rep.cost;
-	delay = rep.which;
-	nogui = rep.source;
+	//start = simclock();
+	//internal_steps = rep.cost;
+	//delay = rep.which;
+	//nogui = rep.source;
       }
       if (!nogui)
       {
-	sleep(delay*1000);
+	sleep(delay);
       }
     }
     or receive(Topology event)

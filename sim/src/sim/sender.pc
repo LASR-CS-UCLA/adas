@@ -353,6 +353,7 @@ int stop, ename stat, int bad_traffic, int bad_mean) stacksize (10000)
     {
       timenow = simclock();
       real_time = timenow/(float)TU_SEC;
+      //printf("sending stop is %d time now %d should stop at %d\n",stop, timenow, sender_char.stop);
       if(!stop || (stop && (timenow < sender_char.stop)))
       {
 	if ( on && timenow > sender_char.ctime)

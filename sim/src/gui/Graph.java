@@ -812,6 +812,8 @@ TextListener, WindowListener, ComponentListener
 		 f.show();                        // Display the dialog and block.
 		 try {
 				 String filename = f.getDirectory();   // Get the user's response
+				 if (filename == null) 
+					return;
 				 filename = filename.concat(f.getFile());
 
 				 FileOutputStream x = new FileOutputStream(filename);
