@@ -182,14 +182,16 @@ class ParsecSimulation {
 		int to = panel.findNodeWithID( tonode );
 		int mode = 0;
 		int x;
+		
 		if (batch == false)
 			graph.time.setText(""+time_now);
+		
 		System.out.println("Batch "+batch);
 		if (message_type == GraphPanel.TIME) {
 			
 			if(batch == false) {
 				graph.time.setText(""+time_now);
-				// System.out.println("Time now is:" + time_now);
+			        System.out.println("Time now is:" + time_now);
 				panel.update();
 			} else
 				graph.batch_time = time_now;
@@ -238,7 +240,7 @@ class ParsecSimulation {
 			System.out.println("TOPOLOGY received");
 			System.out.println("from "+from+" to "+to);
 		}
-		panel.update();	
+		//panel.update();	
   } // UpdateColors()	
 
   private Color getColor(int message_type)

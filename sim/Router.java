@@ -45,7 +45,7 @@ class Router extends Node {
 	router_info += ",";
 	router_info += new Integer(domain_num).toString();
 	router_info += ",";
-        if (domain_type==1)
+        if (domain_type==2)
 		router_info += "S";
 	else
 		router_info += "T";

@@ -12,7 +12,6 @@ entity Ralloc(ename creator, int idnum, int trace_level,int meas_type, ename sta
     FILE *out = NULL;
     char fname[64];
     unsigned short rand_seed[3];
-    printf("rreq created");
 
     /*------------------------------------------------------------------------
      * Initialization Phase

@@ -384,7 +384,6 @@ creator, FILE* chantrace, int filter_policy, int from_table_policy)
 
     if(!iphdr.ip_ttl) 
 	{
-	    fprintf(ip_infop->out, "%.4f|Node: %3d|pkt %d -> %d dropped TTL expired\n",NOW, my_id, iphdr.ip_src, iphdr.ip_dst);
 	    printf("%d Dropping TTL packet with number %d for %d\n",my_id,iphdr.seqnum, iphdr.ip_dst);
 	    fprintf(chantrace, "%d ttl\n",(int)(simclock()/(float)TU_SEC));
 	    send report_ttldrop{
@@ -588,9 +587,12 @@ creator, FILE* chantrace, int filter_policy, int from_table_policy)
 		  } to stat;
 	    return;
 	}		 
-    //else
-    //	    fprintf(chantrace, "TIME %d: Node %d got packet for %d forwarding \n", (int)(simclock()/(float)TU_SEC),my_id, iphdr.ip_dst); 
-    
+    else
+	{
+	    fprintf(chantrace, "TIME %d: Node %d is not dropping spam packet with number %d\n", (int)(simclock()/(float)TU_SEC),my_id, iphdr.seqnum); 
+	    fprintf(chantrace, "\t packet sent from %d destined for %d lasthop %d should be %d\n",iphdr.ip_src,iphdr.ip_dst,lasthop, next2);
+    	    fprintf(chantrace, "TIME %d: Node %d got packet for %d forwarding \n", (int)(simclock()/(float)TU_SEC),my_id, iphdr.ip_dst); 
+	}    
     /************ end of filtering **********************/
 
 /* modified by Mengqiu on Nov. 16. */  
@@ -923,8 +925,6 @@ creator, FILE* chantrace, int filter_policy, int from_table_policy)
 		    
 		    new_size = iphdr.ip_len;
 
-		    if(ip_infop->trace_level & PACKET_TRACE)
-			fprintf(ip_infop->out,"%.4f|Node: %3ld| Encap pkt to %u, COA: %u, next_hop: %u\n",NOW, my_id, iphdr.ip_dst, nexthop,ip_infop->nodes[index].route_cache.out_if);
 		    
 		    fprintf(chantrace," to--- %d \n", nexthop);
 		    if(enqueue_packet(ip_infop,my_id,ip_infop->nodes[index].route_cache.out_if,outer_ip,new_payload,new_size, index, -1, stat))
@@ -987,7 +987,7 @@ creator, FILE* chantrace, int filter_policy, int from_table_policy)
 		      } /* for, list of outgoing interfaces */
 	      } /* receive multicast_query */
 	} /* multicast packet */
-fprintf(chantrace,"f\n");
+fprintf(chantrace,"f %d\n",nexthop);
 } /* forward_packet() */
 
 int McastAddress(ADDRESS addr)

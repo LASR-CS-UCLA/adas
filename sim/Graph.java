@@ -69,6 +69,9 @@ TextListener, WindowListener, ComponentListener
 		Toolkit toolkit = getToolkit ();
     		queue = toolkit.getSystemEventQueue ();
 		/* first check to see if we are going to run in batch mode */
+		System.out.println("Debug args length "+debugArgs.length);
+		for(int i=0;i<debugArgs.length;i++)
+			System.out.println(debugArgs[i]);
 		if(debugArgs.length == 3) {
 			System.out.println("Batch mode");
 			batch = true;
@@ -80,11 +83,17 @@ TextListener, WindowListener, ComponentListener
 			my_panel.start();
 			try {
 				FileInputStream x = new FileInputStream(debugArgs[1]);
+				FileOutputStream out = new FileOutputStream("filelog.txt");
 				InputStreamReader y = new InputStreamReader(x);
+				DataOutputStream output = new DataOutputStream(out);
 				BufferedReader input = new BufferedReader(y);
-
 				version = input.readLine();
-	  
+				output.writeInt(100);
+	  			output.writeChars(debugArgs[1]);
+				output.flush();
+				output.close();
+				out.flush();
+				out.close();
 				if(version.startsWith("V2"))
 					LoadTopology_V2(debugArgs[1]);
 				else
@@ -1948,7 +1957,7 @@ class Main
   public static void main(String args[]) {
     //System.out.println("Starting Java Main");
     int serverPort = 0;
-		serverPort = ProcessArgs(args);
+    serverPort = ProcessArgs(args);
     Graph it = new Graph(serverPort, debugArgs);
   }
   
@@ -1967,16 +1976,14 @@ class Main
     }
     
     // Add the program name to the front of debugArgs
-    numDebugArgs++;
     debugArgs = new String[numDebugArgs];
-    debugArgs[0] = new String("RSVP GUI");
     for (i = 1, j = 0; i < numDebugArgs; i++, j++) {
       if (args[j].compareTo("-port") == 0) {
 	// Skip "-port" and the next arg
 				j = j + 2;
       }
       debugArgs[i] = new String(args[j]);
-      //System.out.println("debugArgs[" + i + "] = " + debugArgs[i]);
+      System.out.println("debugArgs[" + i + "] = " + debugArgs[i]);
     }
     /* kostas: */
     // System.out.println("Exiting from Process args with port " + serverPort);

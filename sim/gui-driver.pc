@@ -953,7 +953,7 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
     Reply rep;
     int k;
     clocktype internal_steps;
-
+    long time_now=0;
     internal_steps = (clocktype)(steps * TU_SEC);
     printf("\nSteps %d\n ",steps);
     send Upcall{
@@ -964,6 +964,8 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
 	{
 	    receive (Upcall event) 
 	      {
+		  //time_now=event.time_now;
+		  //printf("time %d limit %d event type %d\n",event.time_now,internal_steps,event.message_type);
 		  if(event.message_type == TIME) 
 		      {
 			  rep.type = event.message_type;
@@ -981,14 +983,6 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
 			  rep.which = event.src;
 			  rep.source = event.fromnode;
 			  rep.dest[0] = event.tonode;
-			/*
-			  if (event.entity_type == SENDER || event.entity_type == RECEIVER || event.entity_type == TCP_SENDER || event.entity_type == TCP_RECEIVER) 
-			      {
-				  rep.dest[0] = Nodes[event.local_addr].neighbors[0].dest; 
-			      }
-			  else
-			      rep.dest[0] = event.iface;
-			  rep.cost = event.time_now;*/
 		      }
 	  
 		  if (!nogui && event.time_now - start < internal_steps)
@@ -998,27 +992,33 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
 				  write_data(sock, (char *)&rep, sizeof(Request));
 				  continue;
 			      }
- 
 		  if (event.time_now - start >= internal_steps) 
 		      {
 			  printf("Waiting.......");
 			  read_data(sock, (char *)&rep, sizeof(Request)); /* supposedly next request for Nsteps*/
+			  printf("rep type is %d\n",rep.type);
 			  if (rep.type == QUIT) 
 			      {
 				  printf("Driver received termination request\n");
-				  fflush(stdout);
+				  //fflush(stdout);
+				  printf("*****************************************************");
 				  for (k = 0; k < n_senders; k++)
 				      send Terminate{} to ParsecSenders[k];
+				  printf("*****************************************************");
 				  for (k = 0; k < n_receivers; k++)
 				      send Terminate{} to ParsecReceivers[k];
+				  printf("*****************************************************");
 				  for (k = 0; k < n_tcp_senders; k++)
 				      send Terminate{} to ParsecTcpSenders[k];
+				  printf("*****************************************************");
 				  for (k = 0; k < n_tcp_receivers; k++)
 				      send Terminate{} to ParsecTcpReceivers[k];
 				  
 				  for(k=0; k < n_bbs; k++)
 				      send Terminate{} to ParsecBBs[k].bb_entity;
-				  receive (ready rd) 
+				  printf("*****************************************************");
+				
+					  receive (ready rd) 
 				    {
 					for(k = 0; k < NumPartition; k++) 
 					    {
@@ -1028,7 +1028,8 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
 						send Terminate{} to ralloc[k];
 					    }
 				    }
-					
+				  printf("-----------------------------------------------------");
+	
 				  for(k = 0; k < n_domains; k++) 
 				      send Terminate{} to rip[k];
 				  for(k = 0; k < n_domains; k++) 
@@ -1076,7 +1077,6 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
 			  delay = rep.which;
 			  nogui = rep.source;
 		      }
-		  
 		  if (!nogui)
 			{
 			printf("Sleeping");
