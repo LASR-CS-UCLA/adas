@@ -389,8 +389,6 @@ void forward_packet(iplayer_info *ip_infop,  ADDRESS my_id, ADDRESS destination,
 		  } to stat; 
 	    return;
 	}
-	else
-	    printf("%d NOT dropping TTL packet with number %d and TTL %d\n",my_id,iphdr.seqnum, iphdr.ip_ttl);
 
     /* Find node */
 
