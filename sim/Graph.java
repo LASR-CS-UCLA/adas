@@ -730,7 +730,7 @@ TextListener, WindowListener, ComponentListener
 					line++;
 					continue; // comment
 				}
-
+				System.out.println(newline);
 				command_pos = newline.indexOf(":");
 				command_string = newline.substring(0, command_pos);
 				command_args = newline.substring(command_pos+1);

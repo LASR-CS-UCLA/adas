@@ -14,7 +14,8 @@
 #include "messages.h"	/* this is just for the constants*/
 #include "rip/bellmanford.h"	 
 #include "incoming/ia.h"	 
-
+#include <time.h>
+#include <stdlib.h>
 #include "Util.h"
 #include "stat.h"
 #include "bgp/bgp.h"
@@ -22,8 +23,8 @@
 /* function declarations */
 int establish(int);
 char itoa(int);
-void check_request(int i, int seed, int trace_level);
-void start_simulation(int initial_seed, int trace_level);
+void check_request(int i, int seed, int trace_level, int filter_policy, int from_table_policy, int bad_traffic);
+void start_simulation(int initial_seed, int trace_level, int filter_policy, int from_table_policy, int bad_traffic);
 void simulate(int, int, int, int, int);
 
 int read_data(int,char *,int);
@@ -119,17 +120,21 @@ entity driver(int argc, char **argv) stacksize (4000000)
     int i;
     int trace_level;
     int seed;
-    
+    int filter_policy;
+    int from_table_policy;
+    int bad_traffic;
+
     if (argc < 5) 
 	{
 		printf("Usage: %s <port-number> <seed> <receiver_adaptation_type> <EWMA=0/TIME_WINDOW=1> [trace_level]\n",argv[0]);
 		exit(1);
     	}
-		
+    srand(time(0));		
     PORT = atoi(argv[1]);
-    seed = atoi(argv[2]);
-    receiver_type = atoi(argv[3]);
-    egress_type = atoi(argv[4]);
+    seed = rand();
+    filter_policy = atoi(argv[2]);
+    from_table_policy = atoi(argv[3]);
+    bad_traffic = atoi(argv[4]);
 
     trace_level = DEF_TRACE;
     
@@ -154,7 +159,7 @@ entity driver(int argc, char **argv) stacksize (4000000)
     close(s);
     while (first_time) 
 	{
-	    check_request(t,seed, trace_level);
+	    check_request(t,seed, trace_level, filter_policy, from_table_policy, bad_traffic);
 	}
     
     /* And now, go into receive mode where the various entities
@@ -171,7 +176,7 @@ entity driver(int argc, char **argv) stacksize (4000000)
  *
  */
 
-void check_request(int s, int seed, int trace_level)
+void check_request(int s, int seed, int trace_level, int filter_policy, int from_table_policy, int bad_traffic)
 {
     	Request req;
     	Reply rep;
@@ -321,7 +326,7 @@ void check_request(int s, int seed, int trace_level)
 	    case N_STEPS:
 		if (first_time) 
 		    {
-			start_simulation(seed, trace_level);
+			start_simulation(seed, trace_level, filter_policy, from_table_policy, bad_traffic);
 			first_time = 0;
 		    }	
 		/* collect state */
@@ -421,7 +426,7 @@ void add_edge(int s, int d, long delay, long bw, int quetype, int min_thres, int
 }
 
 
-void start_simulation(int initial_seed, int trace_level) {
+void start_simulation(int initial_seed, int trace_level, int filter_policy, int from_table_policy, int bad_traffic) {
   
     int		i, j, k;
     sockaddr_in dest[MAX_REC_NUM], src;
@@ -450,9 +455,9 @@ void start_simulation(int initial_seed, int trace_level) {
     /* first the Channel related stuff... */
     for (i = 0; i < NumPartition; i++) 
 	{
-	    channel[i] = new CHANNEL(self, i, 100, egress_type, trace_level, ParsecStatistics, chantrace); 
+	    channel[i] = new CHANNEL(self, i, 100, 1, trace_level,ParsecStatistics, chantrace, filter_policy, from_table_policy); 
 	    dvmrp[i]   = new DVMRP(self, i, trace_level,ParsecStatistics);
-	    ralloc[i] = new Ralloc(self, i, trace_level,egress_type, ParsecStatistics);
+	    ralloc[i] = new Ralloc(self, i, trace_level,1,ParsecStatistics);
 	    tcp[i] = new TCP(self, i, trace_level,ParsecStatistics);
 	}
     while(allocs_created < NumPartition) 
@@ -513,7 +518,8 @@ void start_simulation(int initial_seed, int trace_level) {
 		    src.sin_port = 20;
 		    for (j = 0; j < NUM_OF_TPARMS; j++)
 			tspec_parms[j] = Nodes[i].tspecs[j];
-		    ParsecSenders[n_senders++] = new RSVP_Sender(self, dest, Nodes[i].num_of_rec, src, tspec_parms, Nodes[i].sender_type, Nodes[i].sender_traffic, trace_level, Nodes[i].start, Nodes[i].sleep,ParsecStatistics);
+		    ParsecSenders[n_senders++] = new RSVP_Sender(self, dest, Nodes[i].num_of_rec, src, tspec_parms, Nodes[i].sender_type,
+			Nodes[i].sender_traffic, trace_level, Nodes[i].start, Nodes[i].sleep,ParsecStatistics, bad_traffic);
 		    break;
 		case RECEIVER:
 		    /* can be either -1 or "itself" depending where 
@@ -528,10 +534,10 @@ void start_simulation(int initial_seed, int trace_level) {
 		    
 		    if ( (int)Nodes[i].tspecs[0] == 0 ) 
 			{
-			    ParsecReceivers[n_receivers++] = new RSVP_Receiver(self, i, dest[0], FF, receiver_type,trace_level,ParsecStatistics);
+			    ParsecReceivers[n_receivers++] = new RSVP_Receiver(self, i, dest[0], FF, 0,trace_level,ParsecStatistics);
 			}	
 		    else 
-		       ParsecReceivers[n_receivers++] =	new RSVP_Receiver(self, i, dest[0], WF, receiver_type,	trace_level, ParsecStatistics); 
+		       ParsecReceivers[n_receivers++] =	new RSVP_Receiver(self, i, dest[0], WF, 0,trace_level, ParsecStatistics); 
 		    break;
 		case TCP_SENDER:
 		    (void)pc_jrand(seeds);

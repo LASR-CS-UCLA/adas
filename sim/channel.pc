@@ -17,7 +17,8 @@ int numPacketsSpam=0;
 int numPacketsReceived=0;
 int numPacketsSent=0;
 
-entity CHANNEL(ename creator, int idnum, int success_rate, int meas_type, int trace_level, ename stat, FILE* chantrace) stacksize(1000000)
+entity CHANNEL(ename creator, int idnum, int success_rate, int meas_type, int trace_level, ename stat, 
+FILE* chantrace, int filter_policy, int from_table_policy) stacksize(1000000)
 {
     iplayer_info ip_info;
     int	i, j, k;
@@ -26,7 +27,7 @@ entity CHANNEL(ename creator, int idnum, int success_rate, int meas_type, int tr
     int	local;
     int	cur_node;
     clocktype time_now;
-	
+
     /* Initialization */
     ip_info.node_count = 0;
     ip_info.success_rate = success_rate;
@@ -186,7 +187,8 @@ chantrace)
     int flag;
     if (iphdr.ip_src==my_id)
 	numPacketsSent++;
-    
+	
+    //fprintf(chantrace, "%d Got packet from %d to %d\n",my_id,iphdr.ip_src, iphdr.ip_dst); 
     if (iphdr.ip_dst == my_id)
 	{ /* packet for me, submit it */ 
 	    numPacketsReceived++;
@@ -539,7 +541,7 @@ creator, FILE* chantrace)
 	    return;
 	}		 
     //else
-	//    fprintf(chantrace, "TIME %d: Node %d got packet for %d forwarding \n", (int)(simclock()/(float)TU_SEC),my_id, iphdr.ip_dst); 
+    //	    fprintf(chantrace, "TIME %d: Node %d got packet for %d forwarding \n", (int)(simclock()/(float)TU_SEC),my_id, iphdr.ip_dst); 
     
     /************ end of filtering **********************/
 

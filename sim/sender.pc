@@ -189,7 +189,8 @@ int send_datapacket(FILE *out,  sockaddr_in src, ename channel, traffic_char *sc
  *  sending PATH messages for that session
  */
 
-entity RSVP_Sender(ename driver, sockaddr_in dest[MAX_REC_NUM], int rec_num,sockaddr_in src, double tspec_parms[NUM_OF_TPARMS], int sender_type, int sender_traffic, int trace_level, int start, int stop, ename stat) stacksize (10000)
+entity RSVP_Sender(ename driver, sockaddr_in dest[MAX_REC_NUM], int rec_num,sockaddr_in src, double tspec_parms[NUM_OF_TPARMS], 
+	int sender_type, int sender_traffic, int trace_level, int start, int stop, ename stat, int bad_traffic) stacksize (10000)
 {
     message packet_to_channel request;
     message packet_from_channel response;
