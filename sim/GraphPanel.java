@@ -730,7 +730,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 				e.had_packet=false;
 				offgraphics.setColor(Color.black);
 				//offgraphics.drawLine(e.oldx0, e.oldy0, e.oldx1, e.oldy1);
-				for(int ij=0;ij<1000;ij++);
+				//for(int ij=0;ij<1000;ij++);
 			}
 
 				if (e.has_packet)
@@ -1032,10 +1032,10 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 						sender_type = p.getParams(new_m, tmp);
 						sender_traffic = p.getStraffic();
 						num_of_recs = p.getRecnum();
-
 						for(k = 0; k < num_of_recs; k++)
+						{
 							((Sender)pick).dest_addr[k] = new_m[k];
-
+						}
 						for (k = 0; k < Sender.PARAMS; k++)
 							((Sender)pick).params[k] = tmp[k];
 
@@ -1094,6 +1094,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 					sender_type = p.getParams(m, tmp);
 					sender_traffic = p.getStraffic();
 					num_of_recs = p.getRecnum();
+
 					start = p.getStartTime();
 					if (start<0) start=0;
 					stop = p.getStopTime();
@@ -1120,8 +1121,9 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 					}
 
 					for(k = 0; k < num_of_recs; k++)
+					{
 						((Sender)pick).dest_addr[k] = m[k];
-
+					}
 					for (k = 0; k < Sender.PARAMS; k++)
 						((Sender)pick).params[k] = tmp[k];
 

@@ -109,7 +109,6 @@ class Sender extends Node {
 	  g.fillRect(x - w/2, y - h/2, w, h);
 	  g.setColor(Color.black);
 	  g.drawRect(x - w/2, y - h/2, w-1, h-1);
-
 	  g.drawString(straffic, x -(w-2)/2, y);
 	  g.drawString(str_id, x - (w-2)/2, y +hi);
 	  

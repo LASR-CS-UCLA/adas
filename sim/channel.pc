@@ -558,7 +558,6 @@ creator, FILE* chantrace)
                   if (ur1.flags == ROUTE_EXPIRED)
                       {
                         numPacketsDropped++;
-
                         send report_dropped{
                                 2, my_id
                           } to stat;
@@ -572,7 +571,6 @@ creator, FILE* chantrace)
                   erouter = ur1.egress_router;
     		if (dist1>=ROUTING_BELLMANFORD_INFINITY)
 		{
-
 		send report_dropped{
 			2, my_id
 			} to stat;
@@ -596,7 +594,6 @@ creator, FILE* chantrace)
                   if (ur1.flags == 1) /* removed route */
                       {
                         numPacketsDropped++;
-
                         send report_dropped{
                                 2, my_id
                           } to stat;
@@ -654,7 +651,7 @@ creator, FILE* chantrace)
           
             if(i==ip_infop->nodes[index].num_of_interfaces)
                 {
-                    numPacketsDropped++;
+                   numPacketsDropped++;
                     send report_dropped{
                         2, my_id
                           } to stat;
@@ -663,7 +660,6 @@ creator, FILE* chantrace)
 		
             } /* added by mengqiu on Aug 23. */
             else { numPacketsDropped++;
-	           fprintf(chantrace,"7..");
                    send report_dropped{
                         2, my_id
                    } to stat;
@@ -842,7 +838,6 @@ creator, FILE* chantrace)
 		    if(enqueue_packet(ip_infop,my_id,ip_infop->nodes[index].route_cache.out_if,outer_ip,new_payload,new_size, index, -1, stat))
 			{ 
 			    numPacketsDropped++;
-	    		    fprintf(chantrace,"8..");
 			    send report_dropped{
 				2,my_id
 				  } to stat;
@@ -857,11 +852,11 @@ creator, FILE* chantrace)
 		    if(res) 
 			{
 			    numPacketsDropped++;
-	                    fprintf(chantrace,"9..");
 			    send report_dropped{
 				2,my_id
 				  } to stat;
 			}
+
 #ifdef TUNNEL
 		}
 #endif
@@ -890,7 +885,6 @@ creator, FILE* chantrace)
 			  if(res)
 			      {
 				  numPacketsDropped++;
-	    			  fprintf(chantrace,"10..");
 				  send report_dropped{
 				      2,my_id
 					} to stat;
@@ -1285,41 +1279,6 @@ int enqueue_packet(iplayer_info *ip_infop,  ADDRESS my_id, ADDRESS dest, struct 
 	    return 0;
 	}	/* if, EF packet */
 
-#ifdef TUNNEL
-    if (ipp == IPPROTO_IPIP)
-	in_ipp = payload[9]; /* protocol of inner IP packet */
-
-    if ((ip_infop->nodes[node_id].links[link_id].blocked) &&(ipp == IPPROTO_RSVP || ipp == IPPROTO_ROUTE || ipp == IPPROTO_RSVP_ROUTE || ipp == IPPROTO_RSVP_TUN_ROUTE || (ipp == IPPROTO_IPIP &&  (in_ipp == IPPROTO_ROUTE || in_ipp == IPPROTO_RSVP)))) 
-	{
-	    pkt.ip_header = iphdr;
-	    bcopy(payload, pkt.payload, size);
-	    pkt.size = size; 
-	    pkt.sender_id = my_id;
-	    pkt.recver_id = dest;
-	    
-	    if (ip_infop->nodes[node_id].links[link_id].sbuffer_full) 
-		{
-		    return TAIL_DROP;
-		}
-      
-	    ip_infop->nodes[node_id].links[link_id].special_buffer = pkt;
-	    ip_infop->nodes[node_id].links[link_id].sbuffer_full = 1;
-	    
-	    ip_infop->nodes[node_id].links[link_id].status = ACTIVE;
-	    ip_infop->nodes[node_id].links[link_id].next_pkt_type = EF_PKT;
-
-	    dl_transmit_packet(ip_infop, my_id, dest, node_id, link_id, tracep, stat);
-
-	    if (pkt.ip_header.seqnum>0 && pkt.ip_header.seqnum<seqnum)
-		{
-		    send queue_packet{
-			2,my_id,ENQUEUE
-			  } to stat;
-		    numPacketsQueued++;
-		}
-	    return 0;
-	}
-#endif /* TUNNEL */
 
     if(ip_infop->nodes[node_id].links[link_id].que_type == RED) 
 	{
@@ -1346,7 +1305,7 @@ int enqueue_packet(iplayer_info *ip_infop,  ADDRESS my_id, ADDRESS dest, struct 
 		    return (RED_DROP); /* red drop */
 		} /* red < 0 */
 	} 
-    else 	if (ip_infop->nodes[node_id].links[link_id].qsize == max_qsize) 
+    else if (ip_infop->nodes[node_id].links[link_id].qsize == max_qsize) 
 	{
 	    /* queue full, drop packet */
 	    if(tracep) 
@@ -1355,7 +1314,6 @@ int enqueue_packet(iplayer_info *ip_infop,  ADDRESS my_id, ADDRESS dest, struct 
 		}
 	    return (TAIL_DROP);
 	}
-
     pkt.ip_header = iphdr;
     bcopy(payload, pkt.payload, size);
     pkt.size = size; 
@@ -2148,20 +2106,21 @@ void dl_transmit_packet(iplayer_info *ip_infop,  ADDRESS my_id, ADDRESS dest, in
     /* For border routers that connect to different domains service the
      * output queue not at link speed but at the shaping rate
      */
-	  
+	  /*
     if(ip_infop->nodes[node_id].domain_id != (ip_infop->nodes[node_id].links[link_id].ndom_id) && ip_infop->nodes[node_id].ntype == ROUTER_BORDER) 
 	{
+		
 	    if(ip_infop->nodes[node_id].links[link_id].ndom_id != RS && ip_infop->nodes[node_id].links[link_id].ndom_id != B) 
 		{
-		    /* connects to a router on a different domain */
+		    // connects to a router on a different domain
 		    bw = (float)ip_infop->nodes[node_id].links[link_id].cur_tbf_rate_limit;
 		} 
 	    else 
 		{
 		    bw = (float)ip_infop->nodes[node_id].links[link_id].bw;
 		}
-	} /* border_router */
-    else
+	} // border_router 
+    else*/
 	bw = (float)ip_infop->nodes[node_id].links[link_id].bw;
 
     if(ip_infop->nodes[node_id].links[link_id].next_pkt_type == EF_PKT)

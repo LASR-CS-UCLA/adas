@@ -20,7 +20,6 @@ class TspecInteraction extends Dialog implements ActionListener {
 						  int ostraffic)
   {
   	super(g, "Sender Characteristics");
-
   	setModal(true);
 
 	GridBagLayout gr = new GridBagLayout();
@@ -42,75 +41,72 @@ class TspecInteraction extends Dialog implements ActionListener {
 		realrecs=10;
 	else
 		realrecs=rec_num;
-        System.out.println("Receivers "+realrecs+" number "+rec_num);
 
 	for(i = 0; i < realrecs; i++)
+	{
+
 	if(rec_num>0)
-	  recs[i] = new TextField(new Integer(receivers[i]).toString(), 3);
+	{
+	  	recs[i] = new TextField(new Integer(receivers[i]).toString(), 3);
+	}
 	else
 	  recs[i] = new TextField("0", 3);
-	
+	}
 	for (i = 0; i < sparams.length; i++)
 	  sparams[i] = new TextField(defaults[i], 9);
 
 	Graph.constrain(this, new Label("Sender " + senderid),0,0,2,1);
 
+	
 	for(i = 0; i < realrecs; i++) {
 	  Graph.constrain(this, recs[i], 0, i+1, 1, 1);
 	  Graph.constrain(this, new Label("Destination" + i), 1, i+1, 1, 1);
 	}
+	
 
 	Graph.constrain(this, num_of_recs, 0, realrecs+1, 1, 1);
 	Graph.constrain(this, new Label("Num of Receivers"), 1, realrecs+1, 1 ,1);
 	
-	off = realrecs+2;
+	off = 0; //realrecs+2;
 	
-	Graph.constrain(this, sparams[0], 0, off, 1, 1);
-	Graph.constrain(this, new Label("Peak Rate (bytes/s)"), 1, off, 1, 1);
+	Graph.constrain(this, sparams[0], 2, off, 1, 1);
+	Graph.constrain(this, new Label("Peak Rate (bytes/s)"), 3, off, 1, 1);
 	
-	Graph.constrain(this, sparams[1], 0, off+1, 1, 1);
-	Graph.constrain(this, new Label("Avg ON Period (ms)"), 1, off+1, 1, 1);
+	Graph.constrain(this, sparams[1], 2, off+1, 1, 1);
+	Graph.constrain(this, new Label("Avg ON Period (ms)"), 3, off+1, 1, 1);
 	
-	Graph.constrain(this, sparams[2], 0, off+2, 1, 1);
-	Graph.constrain(this, new Label("Packet Size (bytes)"), 1, off+2, 1, 1);
+	Graph.constrain(this, sparams[2], 2, off+2, 1, 1);
+	Graph.constrain(this, new Label("Packet Size (bytes)"), 3, off+2, 1, 1);
 	
-	Graph.constrain(this, sparams[3], 0, off+3, 1, 1);
-	Graph.constrain(this, new Label("Shape Param beta"),1,off+3,1,1);
+	Graph.constrain(this, sparams[3], 2, off+3, 1, 1);
+	Graph.constrain(this, new Label("Shape Param beta"),3,off+3,1,1);
 	
-	Graph.constrain(this, sparams[4], 0, off+4, 1, 1);
-	Graph.constrain(this, new Label("Avg OFF Period (ms)"),1,off+4,1,1);
+	Graph.constrain(this, sparams[4], 2, off+4, 1, 1);
+	Graph.constrain(this, new Label("Avg OFF Period (ms)"),3,off+4,1,1);
 
-	Graph.constrain(this, sparams[5], 0, off+5, 1, 1);
-	Graph.constrain(this, new Label("Shape Param gamma"),1,off+5,1,1);
+	Graph.constrain(this, sparams[5], 2, off+5, 1, 1);
+	Graph.constrain(this, new Label("Shape Param gamma"),3,off+5,1,1);
 
-	Graph.constrain(this, sparams[6], 0, off+6, 1, 1);
-	Graph.constrain(this, new Label("Next Destination"),1,off+6,1,1);
+	Graph.constrain(this, sparams[6], 2, off+6, 1, 1);
+	Graph.constrain(this, new Label("Next Destination"),3,off+6,1,1);
 
-	Graph.constrain(this, sparams[7], 0, off+7, 1, 1);
-	Graph.constrain(this, new Label("Time"),1,off+7,1,1);
+	Graph.constrain(this, sparams[7], 2, off+7, 1, 1);
+	Graph.constrain(this, new Label("Time"),3,off+7,1,1);
 
-	Graph.constrain(this, new Label("Sender Type", Label.CENTER),0, off+8,1,1);
+	Graph.constrain(this, new Label("Sender Type", Label.CENTER),2, off+8,1,1);
 
-	Graph.constrain(this, new Checkbox("Expo",sender_type,
-									   (ostype==Sender.EXPO)),0, off+9,2,1);
+	Graph.constrain(this, new Checkbox("Expo",sender_type, (ostype==Sender.EXPO)),2, off+9,2,1);
 
-	Graph.constrain(this,new Checkbox("Constant",sender_type,
-									  (ostype==Sender.CONSTANT)),0,off+10,2,1);
+	Graph.constrain(this,new Checkbox("Constant",sender_type, (ostype==Sender.CONSTANT)),2,off+10,2,1);
 
-	Graph.constrain(this, new Checkbox("Pareto",sender_type,
-									   (ostype==Sender.PARETO)),1,off+10,2,1);
+	Graph.constrain(this, new Checkbox("Pareto",sender_type, (ostype==Sender.PARETO)),3,off+10,2,1);
 
-	Graph.constrain(this, new Checkbox("fARIMA",sender_type,
-									   (ostype==Sender.FARIMA)), 1, off+9,2,1);
+	Graph.constrain(this, new Checkbox("fARIMA",sender_type, (ostype==Sender.FARIMA)), 3, off+9,2,1);
 	
-	Graph.constrain(this, new Label("Sender Type", Label.CENTER),0,off+11,1,1);
+	Graph.constrain(this, new Label("Sender Type", Label.CENTER),2,off+11,1,1);
 
-	Graph.constrain(this, new Checkbox("Best Effort",sender_traffic,
-									   (ostraffic==Sender.BE)),0,
-					off+12,2,1);
-	Graph.constrain(this, new Checkbox("EF",sender_traffic,
-									   (ostraffic==Sender.EF)),1,
-					off+12,2,1);
+	Graph.constrain(this, new Checkbox("Best Effort",sender_traffic, (ostraffic==Sender.BE)),2, off+12,2,1);
+	Graph.constrain(this, new Checkbox("EF",sender_traffic, (ostraffic==Sender.EF)),3, off+12,2,1);
 
 	done = new Button("Done!");
 	Graph.constrain(this, done, 1, off+13, 2, 1);
@@ -182,16 +178,20 @@ class TspecInteraction extends Dialog implements ActionListener {
 	int i;
 	
 	if (evt.getSource() instanceof Button) {
+	  if (evt.getSource() == done) 
+	 { 
 	  try {
 
 		recnum = (new Integer(num_of_recs.getText())).intValue();
 
-		for (i = 0; i < recnum; i++)
-		  recResults[i] = (new Integer(recs[i].getText())).intValue();
-	  
 		for (i = 0; i < sparams.length; i++)
 		  sparamsResult[i]=(new Double(sparams[i].getText())).doubleValue();
 
+	
+		for (i = 0; i < recnum; i++)
+	  	{
+			recResults[i] = (new Integer(recs[i].getText())).intValue();
+		}
 		char chararray[] = recs[0].getText().toCharArray();
 		int tmp = 0;
 		int cur = 0;
@@ -207,11 +207,19 @@ class TspecInteraction extends Dialog implements ActionListener {
 		  }
 		}
 		recResults[0] = tmp + cur;
+	
 		System.out.println("The value for the sender is " + recResults[0]);
+
 	  }	
 	  catch (java.lang.NumberFormatException e) {
 		System.out.println("Exception in TspecInteraction parsing");
 	  } // try
+	}
+	else
+	{
+
+
+	}
 	} // if
 	setVisible(false);
 	dispose();

@@ -204,7 +204,15 @@ class ParsecSimulation {
 			}
 	
 		if ( x == panel.nedges)
-			return;
+			if (message_type!=GraphPanel.RECOVERED)
+				return;
+			else
+			{
+				x=panel.nedges++;
+				panel.edges[x]=new Edge();
+				panel.edges[x].from=from;
+				panel.edges[x].to=to;
+			}
               	panel.edges[x].fromnode = from;
              	panel.edges[x].tonode = to;
 		if (message_type == GraphPanel.DATA)
