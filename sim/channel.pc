@@ -304,17 +304,21 @@ void submit_packet(iplayer_info *ip_infop, ADDRESS my_id, ADDRESS lasthop, struc
 #endif /* TUNNEL */
 	case IPPROTO_UDP:
 	    index = find_node(ip_infop, my_id);
+	    //printf("udp index %d\n",index);
 	    if (index == -1)
 		return;
 	    recv_entity = ip_infop->nodes[index].rsvp;
 	    break;
 	case IPPROTO_TCP:
+	    //printf("tcp");
 	    recv_entity = ip_infop->tcp_entity;
 	    break;
 	default:
+	    printf("Received strange number %d\n",iphdr.ip_p);
 	    break;
 	} /* switch */
-   
+  
+    //printf("%d\n",recv_entity); 
     send packet_from_channel{ 
 	my_id, lasthop, iphdr, payload, size 
 	  } to recv_entity;
@@ -371,7 +375,7 @@ creator, FILE* chantrace)
 	send report_received{
 	     2,my_id
 	       } to stat;
-
+    //printf("In forward packet at %d from %d to %d\n", my_id, iphdr.ip_src, iphdr.ip_dst);
     /* Maybe drop packet due to link errors, for now never happens */
      
     if (DropPacket(ip_infop->success_rate) == TRUE)
@@ -385,7 +389,8 @@ creator, FILE* chantrace)
     if(!iphdr.ip_ttl) 
 	{
 	    fprintf(ip_infop->out, "%.4f|Node: %3d|pkt %d -> %d dropped TTL expired\n",NOW, my_id, iphdr.ip_src, iphdr.ip_dst);
-	    printf("%d Dropping TTL packet with number %d\n",my_id,iphdr.seqnum);
+	    printf("%d Dropping TTL packet with number %d for %d\n",my_id,iphdr.seqnum, iphdr.ip_dst);
+	    fprintf(chantrace, "%d ttl\n",(int)(simclock()/(float)TU_SEC));
 	    send report_ttldrop{
 		2,my_id
 		  } to stat; 
@@ -399,6 +404,7 @@ creator, FILE* chantrace)
     if(index == -1) 
 	{
 	    //drop packet
+	    fprintf(chantrace,"1d\n");
 	    numPacketsDropped++;
 	    send report_dropped{
 		2, my_id
@@ -420,6 +426,7 @@ creator, FILE* chantrace)
 
 	    if(i==ip_infop->nodes[index].num_of_interfaces) 
 		{
+	    	    fprintf(chantrace,"2d\n");
 		    numPacketsDropped++;
 		    send report_dropped{
 			2, my_id
@@ -447,7 +454,6 @@ creator, FILE* chantrace)
 	} /* if EF packet, update input token buffer */
 
     /************* filtering done here ******************/
-/*
    send unicast_domain_query{
         my_id, lasthop, self
    } to stat;
@@ -502,10 +508,17 @@ creator, FILE* chantrace)
         }
        }
        else{
-         send unicast_route_query{
+	 index = find_node(ip_infop, my_id);
+         if (ip_infop->nodes[index].ntype==ROUTER_BORDER)
+         send incoming_route_query{
               my_id, iphdr.ip_src, self
          } to ip_infop->BGPlayer;
-         receive(unicast_route ur2)
+	else
+         send incoming_route_query{
+              my_id, iphdr.ip_src, self
+         } to ip_infop->RIPlayer[ip_infop->nodes[index].domain_id];
+
+         receive(incoming_route ur2)
          {
           out_if2 = ur2.nexthop;    
           //dist2 = ur2.cost;
@@ -525,9 +538,8 @@ creator, FILE* chantrace)
 		  } to stat;
 	    return;
 	}		 
-  */  
     //else
-	   // fprintf(chantrace, "TIME %d: Node %d got packet for %d forwarding \n", (int)(simclock()/(float)TU_SEC),my_id, iphdr.ip_dst); 
+	//    fprintf(chantrace, "TIME %d: Node %d got packet for %d forwarding \n", (int)(simclock()/(float)TU_SEC),my_id, iphdr.ip_dst); 
     
     /************ end of filtering **********************/
 
@@ -568,6 +580,7 @@ creator, FILE* chantrace)
 		receive (unicast_route ur)
 		{
 		  if(ur.flags == 1){
+	    		fprintf(chantrace,"3d\n");
 		 	numPacketsDropped++;
 		  	send report_dropped{
 		    		2, my_id
@@ -578,7 +591,6 @@ creator, FILE* chantrace)
 		  destination = ur.egress_router;
 		}
 	    }
-
             send unicast_route_query{
                 my_id, destination,  self
                   } to ip_infop->RIPlayer[cur_domain];
@@ -588,6 +600,7 @@ creator, FILE* chantrace)
               {
                   if (ur1.flags == ROUTE_EXPIRED)
                       {
+	    		fprintf(chantrace,"4d\n");
                         numPacketsDropped++;
                         send report_dropped{
                                 2, my_id
@@ -602,6 +615,7 @@ creator, FILE* chantrace)
                   erouter = ur1.egress_router;
     		if (dist1>=ROUTING_BELLMANFORD_INFINITY)
 		{
+	    	fprintf(chantrace,"%d 5d\n", (int)(simclock()/(float)TU_SEC));
 		send report_dropped{
 			2, my_id
 			} to stat;
@@ -625,6 +639,7 @@ creator, FILE* chantrace)
                 {
                   if (ur1.flags == ROUTE_EXPIRED) /* expired route */
                       {
+	    		fprintf(chantrace,"6d\n");
                         numPacketsDropped++;
                         send report_dropped{
                                 2, my_id
@@ -638,6 +653,7 @@ creator, FILE* chantrace)
                   erouter = ur1.egress_router;
 		  if (ur1.cost>=ROUTING_BELLMANFORD_INFINITY)
 		   {
+	    		fprintf(chantrace,"7d\n");
 			send report_dropped{
 				2, my_id
 			} to stat;
@@ -657,6 +673,7 @@ creator, FILE* chantrace)
 	          receive(unicast_route ur1){
 		     if(ur1.flags == 1) /* removed route */
 		     {
+	    		fprintf(chantrace,"8d\n");
 			numPacketsDropped++;
                         send report_dropped{
                                 2, my_id
@@ -682,6 +699,7 @@ creator, FILE* chantrace)
           
           if(i==ip_infop->nodes[index].num_of_interfaces)
                 {
+	    	   fprintf(chantrace,"9d\n");
                    numPacketsDropped++;
                     send report_dropped{
                         2, my_id
@@ -689,7 +707,6 @@ creator, FILE* chantrace)
                     return;
                 }
 		
-
        	    /* For EF packets, update the Egress router struct  and if
              * next hop is in different domain update the neighbor data struct */
 
@@ -859,9 +876,10 @@ creator, FILE* chantrace)
 		    if(ip_infop->trace_level & PACKET_TRACE)
 			fprintf(ip_infop->out,"%.4f|Node: %3ld| Encap pkt to %u, COA: %u, next_hop: %u\n",NOW, my_id, iphdr.ip_dst, nexthop,ip_infop->nodes[index].route_cache.out_if);
 		    
-	
+		    fprintf(chantrace," to--- %d \n", nexthop);
 		    if(enqueue_packet(ip_infop,my_id,ip_infop->nodes[index].route_cache.out_if,outer_ip,new_payload,new_size, index, -1, stat))
 			{ 
+	    		    fprintf(chantrace,"10d\n");
 			    numPacketsDropped++;
 			    send report_dropped{
 				2,my_id
@@ -876,6 +894,7 @@ creator, FILE* chantrace)
 		    res = enqueue_packet(ip_infop,my_id,nexthop,iphdr, payload,size, index, n_id, stat);
 		    if(res) 
 			{
+	    		    fprintf(chantrace,"11d\n");
 			    numPacketsDropped++;
 			    send report_dropped{
 				2,my_id
@@ -909,6 +928,7 @@ creator, FILE* chantrace)
 			  res =enqueue_packet(ip_infop,my_id,nexthop,iphdr,payload,size,index, -1, stat);
 			  if(res)
 			      {
+	    			  fprintf(chantrace,"12d\n");
 				  numPacketsDropped++;
 				  send report_dropped{
 				      2,my_id
@@ -917,6 +937,7 @@ creator, FILE* chantrace)
 		      } /* for, list of outgoing interfaces */
 	      } /* receive multicast_query */
 	} /* multicast packet */
+fprintf(chantrace,"f\n");
 } /* forward_packet() */
 
 int McastAddress(ADDRESS addr)
@@ -1067,7 +1088,7 @@ void queue_update (iplayer_info *ip_infop, ADDRESS my_id, ADDRESS dest,char oper
 	    
 	    if (j == ip_infop->nodes[index].num_of_interfaces) 
 		{
-		    fprintf(stderr, "%.4f|Node: %3d|Queue:%d not found. exiting...\n",NOW, my_id, dest);
+		    fprintf(stderr, "\n\n%.4f|Node: %3d|Queue:%d not found interface to %d. exiting...\n",NOW, my_id, dest, dest);
 		    return;
 		}
 	}

@@ -1404,10 +1404,12 @@ void process_external_event(int type, Alloc_info *allocp,int dir,ADDRESS source,
 		} /* if, INPUT_INC or DELTA_INPUT_INC */
 	    else if(dir == OUTPUT_INC || dir == DELTA_OUTPUT_INC) 
 		{
-		    if(dir == OUTPUT_INC)	
+		    if(dir == OUTPUT_INC)
+			{
 			send update_queue {
 			self, allocp->Nodes[nindex].node_id, allocp->Nodes[nindex].links[lid].dest, TB_SET, 0, new_rate, ROUTER_NODE
 			  } to allocp->channel_entity;
+			}
 		    else 
 			{
 			    send update_queue {
@@ -1580,6 +1582,7 @@ void process_external_event(int type, Alloc_info *allocp,int dir,ADDRESS source,
 					exit(-1);
 				    }
 				/* Signal the fw path for new outgoing rate */
+
 				send update_queue{
 				    self, allocp->Nodes[nindex].node_id, allocp->Nodes[nindex].links[k].dest, TB_SET, 0, srep.new_rate, ROUTER_NODE
 				      }	to allocp->channel_entity;

@@ -545,7 +545,7 @@ void start_simulation(int initial_seed, int trace_level) {
     for (i=0;i<n_domains;i++)
     {
     	rip[i]= new RIP(self, i, trace_level,ParsecStatistics); 
-    	ia[i]= new IA(self, i, trace_level,ParsecStatistics); 
+    	ia[i]= new IA(self, i, trace_level,ParsecStatistics, n_nodes); 
     }
     printf("Domains %d\n",n_domains);
     for(i=0;i<n_nodes;i++)
@@ -653,12 +653,15 @@ void start_simulation(int initial_seed, int trace_level) {
 
  for(i = 0; i < n_domains; i++)
 	send local_entity{ IPPROTO_RIP, rip[i], -1} to bgp;
-  send top_over{} to bgp;
 
   for(i = 0; i < n_domains; i++)
-     	send local_entity{ IPPROTO_IA, ia[i], -1 } to rip[i];
+	{
+     		send local_entity{ IPPROTO_IA, ia[i], -1 } to rip[i];
+     		send local_entity{ IPPROTO_IA, ia[i], -1 } to bgp;
+     		send local_entity{ IPPROTO_BGP, bgp, -1 } to ia[i];
+	}
 
-
+  send top_over{} to bgp;
   rout = 0; 
   sen = 0;
   rec = 0;
