@@ -623,7 +623,7 @@ creator, FILE* chantrace, int filter_policy, int from_table_policy)
 
          if(ip_infop->nodes[index].ntype!=ROUTER_BORDER){ /*RIP*/
             /* send RIP routing query */
-	    if((domain_type==1)&&(RoutingType==2)) /* the transit domain, need some special handling */
+	/*    if((domain_type==1)&&(RoutingType==2)) // the transit domain, need some special handling 
 	    {
 		send unicast_route_query{
 		  my_id, destination, self
@@ -643,6 +643,7 @@ creator, FILE* chantrace, int filter_policy, int from_table_policy)
 		  destination = ur.egress_router;
 		}
 	    }
+	 */
             send unicast_route_query{
                 my_id, destination,  self
                   } to ip_infop->RIPlayer[cur_domain];
