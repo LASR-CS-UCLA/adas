@@ -492,26 +492,53 @@ creator, FILE* chantrace, int filter_policy, int from_table_policy, int bad)
 	} /* if EF packet, update input token buffer */
 
     /************* filtering done here ******************/
-   send unicast_domain_query{
+/*   send unicast_domain_query{
         my_id, lasthop, self
    } to stat;
             
    receive(unicast_domain_reply udr){
        if(udr.if_same_domain==1){
-          cur_domain = udr.domain_id;
-            
-        send unicast_route_query{
+        cur_domain = udr.domain_id;
+         
+	if (from_table_policy==1)
+	{ 
+        send incoming_route_query{
                 my_id, lasthop,  self
           } to ip_infop->RIPlayer[cur_domain];
-        receive (unicast_route ur1)
+  	receive (incoming_route ur1)
         {
-          out_if1=ur1.out_if;
-          dist1=ur1.cost;  
-          next1=ur1.nexthop;
-          is_filter=ur1.is_filter;
+          out_if1=ur1.nexthop;
+          //dist1=ur1.cost;
+          next1=ur1.nexthop;   
         }
+	}   
+        else{
+	  send unicast_route_query{
+                my_id, lasthop,  self
+          } to ip_infop->RIPlayer[cur_domain];
+          receive (unicast_route ur1)
+          {
+            out_if1=ur1.out_if;
+            dist1=ur1.cost;  
+            next1=ur1.nexthop;
+            is_filter=ur1.is_filter;
+          }
+	}
        }
        else{
+	if (from_table_policy==1)
+	{ 
+        send incoming_route_query{
+                my_id, lasthop,  self
+          } to ip_infop->BGPlayer;
+  	receive (incoming_route ur1)
+        {
+          out_if1=ur1.nexthop;
+          //dist1=ur1.cost;
+          next1=ur1.nexthop;   
+        }
+	}
+	else{
          send unicast_route_query{
               my_id, lasthop, self
          } to ip_infop->BGPlayer;
@@ -522,9 +549,10 @@ creator, FILE* chantrace, int filter_policy, int from_table_policy, int bad)
           next1 = ur1.nexthop;
           is_filter = ur1.is_filter;
          }
-        }    
-	
+        }
+      } 
   }
+*/
     send unicast_domain_query{
         my_id, iphdr.ip_src, self  
     } to stat;
@@ -620,7 +648,7 @@ creator, FILE* chantrace, int filter_policy, int from_table_policy, int bad)
         }
     }
 
-   if (out_if1!=out_if2 && my_id!=iphdr.ip_src && filter_policy ==1 && next1>=0 && next2>=0 && bad==0)
+   if (lasthop!=out_if2 && my_id!=iphdr.ip_src && filter_policy ==1 && next1>=0 && next2>=0 && bad==0)
 	{ 
 	    fprintf(chantrace, "TIME %d: Node %d is dropping spam packet with number %d\n", (int)(simclock()/(float)TU_SEC),my_id, iphdr.seqnum); 
 	    fprintf(chantrace, "\t packet sent from %d destined for %d lasthop %d should be %d\n",iphdr.ip_src,iphdr.ip_dst,lasthop, next2);
