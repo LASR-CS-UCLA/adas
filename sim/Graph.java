@@ -9,7 +9,7 @@ import java.io.*;
 
 ///////////////////////////////////////////////////////////////////////
 
-public class Graph extends JFrame implements ActionListener, ItemListener, TextListener
+public class Graph extends JFrame implements ActionListener, ItemListener, TextListener, WindowListener
 {
 
   final public static int IROUTER=0, BROUTER=1;
@@ -36,6 +36,7 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
   // Reinsert the ScrollPane, but now to show multicast groups.
   ScrollPane statuspanel;
   ScrollPane topo_panel;
+  ScrollPane s;
   Legend legend;
 
   Menu file_choices, create_choices, change_choices;
@@ -115,7 +116,10 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
 
 	my_panel = new GraphPanel(this, port, debugArgs);
 	my_panel.start();
-	getContentPane().add("Center", my_panel);
+	s=new ScrollPane(ScrollPane.SCROLLBARS_ALWAYS);
+        TextArea t=new TextArea();
+	s.add(my_panel);
+	getContentPane().add("Center", s);
 	Panel north = new Panel();
     	getContentPane().add("North", north);
     	north.setLayout(gridbag);
@@ -248,7 +252,7 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
 		north.add(new Label("Sec"));
 		north.add(new Label("Cur Domain:"));
 		north.add(domain);
-
+    addWindowListener(this);
     pack(); 			// adjusts to prefered size
 	
     setSize(650,700);  // for the WHOLE thing (I think...)
@@ -1811,6 +1815,38 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
 											 + proto);
 		return(my_panel.addTracer(node, src, dst, proto));
 	} //LoadTracer()
+
+public void windowClosed(WindowEvent e)
+{
+	my_panel.simulation.QuitSimulation();
+	System.exit(0);
+}
+
+public void windowIconified(WindowEvent e)
+{
+}
+
+public void windowActivated(WindowEvent e)
+{
+}
+
+public void windowClosing(WindowEvent e)
+{
+	my_panel.simulation.QuitSimulation();
+	System.exit(0);
+}
+
+public void windowDeactivated(WindowEvent e)
+{
+}
+
+public void windowDeiconified(WindowEvent e)
+{
+}
+
+public void windowOpened(WindowEvent e)
+{
+}
 
 } // END OF class Graph
 
