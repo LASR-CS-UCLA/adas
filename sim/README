@@ -59,7 +59,11 @@ represent links between senders and receivers, so they tell you which
 sender should send packet to which receivers. File fail.txt tells the simulation 
 when and which link should fail. Check the box "No GUI participation" if you want 
 faster simulation without animation. Enter the length of the simulation and click 
-"Simulate N steps". After it is done click "File->Quit".
+"Simulate N steps". After it is done click "File->Quit". Directory traces will hold all 
+data used for algorithm evaluation. Files rip_somenumber hold RIP routing information for 
+one domain. File bgpsimout holds BGP routing information for interdomain routing. File 
+statistics.txt holds info about total number of packets dropped or filtered, sent and received. 
+File packetdata.txt holds info per each packet that is dropped for spam.
 
 To save trace results in the file instead on the screen redirect the output by typing
 	>filename irlsim port_number 1 1 1
