@@ -57,9 +57,15 @@ class Router extends Node {
                 g.clearRect(x - w/2, y - h/2 , w, h);
                 return;
         }
-
+    if (domain_num<10)
+    	g.setColor(colors[domain_num]);
+    if (this.rtype == BROUTER) 
+        g.setColor(Color.black);
     g.fillRect(x - w/2, y - h/2 , w, h);
-    g.setColor(Color.black);
+    if (this.rtype == BROUTER) 
+        g.setColor(Color.white);
+    else
+    	g.setColor(Color.black);
     g.drawRect(x - w/2, y - h / 2, w, h);
     g.drawString(router_type, x-(w-2)/2, y + hi);
     g.drawString(router_info, x-(w-2)/2, y);

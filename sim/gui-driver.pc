@@ -13,6 +13,7 @@
 #include "driver.h"	
 #include "messages.h"	/* this is just for the constants*/
 #include "rip/bellmanford.h"	 
+#include "incoming/ia.h"	 
 
 #include "Util.h"
 #include "stat.h"
@@ -63,6 +64,7 @@ BBinfo	ParsecBBs[MAX_DOM_NUMBER];
 ename 	channel[MAX_PARTITION_NUM];
 ename 	dvmrp[MAX_PARTITION_NUM];
 ename   rip[MAX_DOM_NUMBER];
+ename   ia[MAX_DOM_NUMBER];
 ename	ralloc[MAX_PARTITION_NUM];
 ename 	tcp[MAX_PARTITION_NUM];
 ename   ParsecStatistics;
@@ -435,17 +437,20 @@ void start_simulation(int initial_seed, int trace_level) {
     message	BBentity bbentity;
     int		bnum;
     short   	seeds[3];
+    FILE* chantrace;
 
     seeds[0] = seeds[1] = seeds[2] = (short)initial_seed;
     NumPartition = MAX_PARTITION_NUM; /* API.h */
   
     /* create one entity to gather statistics */
     ParsecStatistics = new Statistics(self);
+
+    chantrace=fopen("traces/packettrace.txt","w");
 	
     /* first the Channel related stuff... */
     for (i = 0; i < NumPartition; i++) 
 	{
-	    channel[i] = new CHANNEL(self, i, 100, egress_type, trace_level, ParsecStatistics); 
+	    channel[i] = new CHANNEL(self, i, 100, egress_type, trace_level, ParsecStatistics, chantrace); 
 	    dvmrp[i]   = new DVMRP(self, i, trace_level,ParsecStatistics);
 	    ralloc[i] = new Ralloc(self, i, trace_level,egress_type, ParsecStatistics);
 	    tcp[i] = new TCP(self, i, trace_level,ParsecStatistics);
@@ -538,7 +543,10 @@ void start_simulation(int initial_seed, int trace_level) {
 		} /* switch */	
 	} /* for(i..) */
     for (i=0;i<n_domains;i++)
+    {
     	rip[i]= new RIP(self, i, trace_level,ParsecStatistics); 
+    	ia[i]= new IA(self, i, trace_level,ParsecStatistics); 
+    }
     printf("Domains %d\n",n_domains);
     for(i=0;i<n_nodes;i++)
 	DomainMap[i]=Nodes[i].domain;
@@ -565,11 +573,18 @@ void start_simulation(int initial_seed, int trace_level) {
 	      {
 		  send node_to_create{ 
 		      node_id, Nodes[node_id].domain,Nodes[node_id].type } to rip[Nodes[node_id].domain];
+		  send node_to_create{ 
+		      node_id, Nodes[node_id].domain,Nodes[node_id].type } to ia[Nodes[node_id].domain];
 	      }
 	  else
+          {
 	      send node_to_create{ 
 		  node_id, Nodes[node_id].domain,Nodes[node_id].type 
 		    } to rip[0];
+	      send node_to_create{ 
+		  node_id, Nodes[node_id].domain,Nodes[node_id].type 
+		    } to ia[0];
+          }
 	  if(Nodes[node_id].type == TCP_SENDER || Nodes[node_id].type == TCP_RECEIVER)
 	      send node_to_create{ 
 	      node_id, Nodes[node_id].domain,Nodes[node_id].type 
@@ -604,6 +619,8 @@ void start_simulation(int initial_seed, int trace_level) {
       }
   for (j = 0; j < n_domains; j++)
       send top_over{} to rip[j];
+  for (j = 0; j < n_domains; j++)
+      send top_over{} to ia[j];
 
   send top_over{} to bgp;
                 
@@ -614,7 +631,9 @@ void start_simulation(int initial_seed, int trace_level) {
 	  send local_entity{ IPPROTO_INDRA, ralloc[j], -1} to channel[j];
 	  send local_entity{ IPPROTO_CHANNEL, channel[j], -1 } to dvmrp[j];
 	  for (i = 0; i < n_domains; i++)
-	      send local_entity{ IPPROTO_CHANNEL, channel[j], -1 } to rip[i];
+	  	send local_entity{ IPPROTO_CHANNEL, channel[j], -1 } to rip[i];
+	  for (i = 0; i < n_domains; i++)
+	  	send local_entity{ IPPROTO_CHANNEL, channel[j], -1 } to ia[i];
 	  send local_entity{ IPPROTO_CHANNEL, channel[j], -1 } to tcp[j];
 	  send local_entity{ IPPROTO_CHANNEL, channel[j], -1 } to ralloc[j];
 	  send local_entity{ IPPROTO_DVMRP, dvmrp[j], -1} to ralloc[j];
@@ -623,6 +642,7 @@ void start_simulation(int initial_seed, int trace_level) {
       for (j = 0; j < NumPartition; j++ )
 	  {
 	      send local_entity{ IPPROTO_RIP, rip[i], -1 } to channel[j];
+	      send local_entity{ IPPROTO_IA, ia[i], -1 } to channel[j];
 	  }
 
   for(j = 0; j < NumPartition; j++)  
@@ -630,7 +650,10 @@ void start_simulation(int initial_seed, int trace_level) {
                 
   for(j = 0; j < n_domains; j++)
         send local_entity{ IPPROTO_BGP, bgp, -1} to rip[j];
-     
+
+  for(i = 0; i < n_domains; i++)
+     	send local_entity{ IPPROTO_IA, ia[i], -1 } to rip[i];
+
 
   rout = 0; 
   sen = 0;
@@ -755,6 +778,10 @@ void start_simulation(int initial_seed, int trace_level) {
       {
 	  send top_over{} to rip[j];
       }
+  for (j = 0; j < n_domains; j++)
+      {
+	  send top_over{} to ia[j];
+      }
   for (j = 0; j < n_senders; j++) 
       {
 	  send top_over{} to ParsecSenders[j];
@@ -875,6 +902,10 @@ void start_simulation(int initial_seed, int trace_level) {
       {
 	  send start_sim{} to rip[i];
       }
+  for (i = 0; i < n_domains; i++)
+      {
+	  send start_sim{} to ia[i];
+      }
 
   send start_sim{} to bgp;  
        
@@ -987,6 +1018,8 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
 					
 				  for(k = 0; k < n_domains; k++) 
 				      send Terminate{} to rip[k];
+				  for(k = 0; k < n_domains; k++) 
+				      send Terminate{} to ia[k];
 
                                   send Terminate{} to bgp;
 

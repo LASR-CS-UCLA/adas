@@ -1075,6 +1075,8 @@ TextListener, WindowListener, ComponentListener
 						 }
 						 else if (my_panel.nodes[i].isSender()) {
 								 line = "sender:";
+								 line+=my_panel.nodes[i].domain_num;
+							         line+=",";
 								 if(my_panel.nodes[i].sender_type == Sender.TCP_TELNET ||
 										my_panel.nodes[i].sender_type == Sender.TCP_FTP)
 										 line +="tcp,";

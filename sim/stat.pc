@@ -42,7 +42,7 @@ entity Statistics(ename driver)
     int packetsSpamDropped=0;
 		int packetsQueued=0;
 
-    stattrace=fopen("traces/statistics.txt","a");
+    stattrace=fopen("traces/statistics.txt","w");
     
     for (node_count = 0, top_over_tag = 0; top_over_tag == 0;)
 	{

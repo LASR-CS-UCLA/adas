@@ -2,6 +2,9 @@
 import java.awt.*;
 
 abstract class Node {
+
+ static Color colors[]={ Color.cyan, Color.blue, Color.green, Color.red, Color.magenta, Color.orange,
+        Color.pink, Color.white, Color.yellow, Color.black, Color.gray};
   double x;
   double y;
 

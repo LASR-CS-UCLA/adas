@@ -48,7 +48,7 @@ HDRS = ./include/API.h ./include/ip.h  \
        ./include/in_pcb.h  ./include/time.h \
        ./include/tcp_app.h ./include/rreq.h \
        ./rip/bellmanford.h ./include/stat.h \
-       ./bgp/bgp.h
+       ./bgp/bgp.h ./incoming/ia.h 
 
 RSVPOBJS =         sender.o stat.o receiver.o rreq.o 
 
@@ -62,6 +62,8 @@ COBJS = NetworkUtil.o distrib.o ParsecSimulation.o
 
 RIPOBJS = ./rip/bellmanford.o 
 
+IAOBJS = ./incoming/ia.o 
+
 BGPOBJS = ./bgp/bgp.o
 
 JAVA_GUI = Graph.class GraphPanel.class ParsecSimulation.class \
@@ -72,15 +74,16 @@ JAVA_GUI = Graph.class GraphPanel.class ParsecSimulation.class \
 	Legend.class MoveReceiver.class BB.class LinkInteraction.class \
 	Tracer.class 
 
-OBJS = $(RSVPOBJS) $(DOBJS) $(COBJS) $(COBJS_AOUT) $(TCPOBJS) $(RIPOBJS) $(BGPOBJS)
+OBJS = $(RSVPOBJS) $(DOBJS) $(COBJS) $(COBJS_AOUT) $(TCPOBJS) $(RIPOBJS) $(BGPOBJS) $(IAOBJS)
 RSVPSRCS = $(RSVPOBJS:.o=.pc) 
 RIPSRCS =$(RIPOBJS:.o=.pc)
+IASRCS =$(IAOBJS:.o=.pc)
 BGPSRCS =$(BGPOBJS:.o=.pc)
 DSRCS = $(DOBJS:.o=.pc)
 TCPSRCS = $(TCPOBJS:.o=.pc)
 CSRCS = $(COBJS:.o=.c)
 JVVASRCS = $(JAVA_GUI:.class=.java)
-SRCS = $(RSVPSRCS) $(DSRCS) $(CSRCS) $(TCPSRCS) $(JAVASRCS) $(RIPSRCS) $(BGPSRCS)
+SRCS = $(RSVPSRCS) $(DSRCS) $(CSRCS) $(TCPSRCS) $(JAVASRCS) $(RIPSRCS) $(BGPSRCS) $(IASRCS)
 LINTS = $(OBJS:.o=.ln)
 
 ALL = irlsim gui
@@ -273,9 +276,9 @@ gui-driver.o: /usr/include/alloca.h ./include/messages.h ./include/driver.h
 gui-driver.o: /usr/include/math.h /usr/include/bits/huge_val.h
 gui-driver.o: /usr/include/bits/mathdef.h /usr/include/bits/mathcalls.h
 gui-driver.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/float.h
-gui-driver.o: rip/bellmanford.h rip/ripvars.h ./include/Util.h
-gui-driver.o: /usr/include/assert.h ./include/stat.h bgp/bgp.h
-gui-driver.o: include/dvmrp.h include/API.h
+gui-driver.o: rip/bellmanford.h rip/ripvars.h incoming/ia.h incoming/iavars.h
+gui-driver.o: ./include/Util.h /usr/include/assert.h ./include/stat.h
+gui-driver.o: bgp/bgp.h include/dvmrp.h include/API.h
 path.o: ./include/path.h /usr/include/string.h /usr/include/features.h
 path.o: /usr/include/sys/cdefs.h /usr/include/gnu/stubs.h
 path.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/stddef.h
@@ -549,6 +552,8 @@ ParsecSimulation.o: ./include/Common.h ./include/Util.h /usr/include/assert.h
 ./rip/bellmanford.o: /usr/include/bits/mathcalls.h
 ./rip/bellmanford.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/float.h
 ./rip/bellmanford.o: ./rip/bellmanford.h rip/ripvars.h ./include/messages.h
+./rip/bellmanford.o: ./incoming/ia.h ./rip/ripvars.h ./include/API.h
+./rip/bellmanford.o: ./include/ip.h ./include/Common.h incoming/iavars.h
 ./rip/bellmanford.o: /usr/include/limits.h /usr/include/bits/posix1_lim.h
 ./rip/bellmanford.o: /usr/include/bits/local_lim.h
 ./rip/bellmanford.o: /usr/include/linux/limits.h
@@ -573,6 +578,27 @@ ParsecSimulation.o: ./include/Common.h ./include/Util.h /usr/include/assert.h
 ./bgp/bgp.o: ./bgp/bgp.h ./include/messages.h /usr/include/limits.h
 ./bgp/bgp.o: /usr/include/bits/posix1_lim.h /usr/include/bits/local_lim.h
 ./bgp/bgp.o: /usr/include/linux/limits.h /usr/include/bits/posix2_lim.h
+./incoming/ia.o: /usr/include/stdlib.h /usr/include/features.h
+./incoming/ia.o: /usr/include/sys/cdefs.h /usr/include/gnu/stubs.h
+./incoming/ia.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/stddef.h
+./incoming/ia.o: /usr/include/sys/types.h /usr/include/bits/types.h
+./incoming/ia.o: ./include/time.h /usr/include/endian.h
+./incoming/ia.o: /usr/include/bits/endian.h /usr/include/sys/select.h
+./incoming/ia.o: /usr/include/bits/select.h /usr/include/bits/sigset.h
+./incoming/ia.o: /usr/include/sys/sysmacros.h /usr/include/alloca.h
+./incoming/ia.o: /usr/include/stdio.h
+./incoming/ia.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/stdarg.h
+./incoming/ia.o: /usr/include/libio.h /usr/include/_G_config.h
+./incoming/ia.o: /usr/include/bits/stdio_lim.h /usr/include/string.h
+./incoming/ia.o: /usr/include/assert.h /usr/include/math.h
+./incoming/ia.o: /usr/include/bits/huge_val.h /usr/include/bits/mathdef.h
+./incoming/ia.o: /usr/include/bits/mathcalls.h
+./incoming/ia.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/float.h
+./incoming/ia.o: ./incoming/ia.h ./rip/ripvars.h ./include/API.h
+./incoming/ia.o: ./include/ip.h ./include/Common.h incoming/iavars.h
+./incoming/ia.o: ./include/messages.h /usr/include/limits.h
+./incoming/ia.o: /usr/include/bits/posix1_lim.h /usr/include/bits/local_lim.h
+./incoming/ia.o: /usr/include/linux/limits.h /usr/include/bits/posix2_lim.h
 ./include/API.o: /usr/include/sys/types.h /usr/include/features.h
 ./include/API.o: /usr/include/sys/cdefs.h /usr/include/gnu/stubs.h
 ./include/API.o: /usr/include/bits/types.h
@@ -849,3 +875,15 @@ ParsecSimulation.o: ./include/Common.h ./include/Util.h /usr/include/assert.h
 ./include/rreq.o: /usr/include/getopt.h
 ./rip/bellmanford.o: rip/ripvars.h
 ./bgp/bgp.o: include/dvmrp.h include/API.h
+./incoming/ia.o: ./rip/ripvars.h ./include/API.h /usr/include/sys/types.h
+./incoming/ia.o: /usr/include/features.h /usr/include/sys/cdefs.h
+./incoming/ia.o: /usr/include/gnu/stubs.h /usr/include/bits/types.h
+./incoming/ia.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/stddef.h
+./incoming/ia.o: ./include/time.h /usr/include/endian.h
+./incoming/ia.o: /usr/include/bits/endian.h /usr/include/sys/select.h
+./incoming/ia.o: /usr/include/bits/select.h /usr/include/bits/sigset.h
+./incoming/ia.o: /usr/include/sys/sysmacros.h ./include/ip.h
+./incoming/ia.o: ./include/Common.h incoming/iavars.h /usr/include/stdio.h
+./incoming/ia.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/stdarg.h
+./incoming/ia.o: /usr/include/libio.h /usr/include/_G_config.h
+./incoming/ia.o: /usr/include/bits/stdio_lim.h

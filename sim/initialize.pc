@@ -299,7 +299,8 @@ initialize_routing_table(adj_entry AdjacencyMatrix[MAX_NODE_NUMBER][MAX_NODE_NUM
     for( i = 0; i < NumNodes; i++) 
 	{
 	    for(j = 0; j < NumNodes; j++) 
-		{
+		{  
+                    rentry[i][j].destAddr=j;
 		    if(rentry[i][j].cost == 1 || AdjacencyMatrix[i][i].type == BBNODE ||  AdjacencyMatrix[j][j].type == BBNODE) 
 			{ /* direct neighbor */
 			    rentry[i][j].delay = AdjacencyMatrix[i][j].delay;
@@ -310,8 +311,7 @@ initialize_routing_table(adj_entry AdjacencyMatrix[MAX_NODE_NUMBER][MAX_NODE_NUM
 			    rentry[i][j].quesize = AdjacencyMatrix[i][j].quesize;
 			    rentry[i][j].pquesize = AdjacencyMatrix[i][j].pquesize;
 			}
-		    else
-			continue;
+		    //printf("From %d to %d next %d distabce %d \n ",i, rentry[i][j].destAddr, rentry[i][j].next_router, rentry[i][j].cost);
 		}	
 	}
     /* distribute routing table to dvmrp entities */
