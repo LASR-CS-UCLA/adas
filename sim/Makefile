@@ -1,19 +1,4 @@
-# Makefile for RSVP Simulation 
-#
-#
-# Set this to top of kernel source tree if modified files are not installed
-# in the standard include directories
-#
-# NOTE: We no longer have two drivers. The only driver used is gui-driver.pc
 
-VERSION = 0.1 
-
-#
-# XXX Changing defines is not visible to the dependency rules; do a
-# "make clean" if you change one!
-#
-
-#DEFINES = -DFREEBSD 
 DEFINES = -DREADHAT 
 # Possible choices:
 # -DREAL_DATA to enable real data in packets
@@ -28,14 +13,14 @@ CFLAGS =  -g -I./include
 CPPFLAGS = $(DEFINES)
 LDFLAGS = -L.
 #Java stuff
-JAVAC = /usr/bin/jdk1.2.2/bin/javac
-JAVAINCL = -I/usr/bin/jdk1.2.2/include -I/usr/bin/jdk1.2.2/include/linux 
+JAVAC = /usr/bin/jdk1.3/jdk1.3/bin/javac
+JAVAINCL = -I/usr/bin/jdk1.3/jdk1.3/include -I/usr/bin/jdk1.3/jdk1.3/include/linux 
 
 SOCKLIB = -lsocket -lxnet 
 JAVALIB = -lJavaNativeSocket
 
 # Solaris
-PCCFLAGS = -Wall #-ff  -stack 70000000 
+#PCCFLAGS = -Wall #-ff  -stack 70000000 
 RM = rm -f
 LN = ln -s
 MKDEP = makedepend -DREDHAT
@@ -291,6 +276,7 @@ gui-driver.o: /usr/include/bits/mathdef.h /usr/include/bits/mathcalls.h
 gui-driver.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/float.h
 gui-driver.o: ./include/simclock.h rip/bellmanford.h rip/ripvars.h
 gui-driver.o: ./include/Util.h /usr/include/assert.h ./include/stat.h
+gui-driver.o: bgp/bgp.h include/dvmrp.h include/API.h
 path.o: ./include/path.h /usr/include/string.h /usr/include/features.h
 path.o: /usr/include/sys/cdefs.h /usr/include/gnu/stubs.h
 path.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/stddef.h
@@ -369,8 +355,8 @@ ParsecSimulation.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/stda
 ParsecSimulation.o: /usr/include/bits/types.h /usr/include/libio.h
 ParsecSimulation.o: /usr/include/_G_config.h /usr/include/bits/stdio_lim.h
 ParsecSimulation.o: ./include/ParsecSimulation.h
-ParsecSimulation.o: /usr/bin/jdk1.2.2/include/jni.h
-ParsecSimulation.o: /usr/bin/jdk1.2.2/include/linux/jni_md.h
+ParsecSimulation.o: /usr/bin/jdk1.3/jdk1.3/include/jni.h
+ParsecSimulation.o: /usr/bin/jdk1.3/jdk1.3/include/linux/jni_md.h
 ParsecSimulation.o: ./include/Common.h ./include/Util.h /usr/include/assert.h
 ./TCP/in_pcb.o: /usr/include/stdio.h /usr/include/features.h
 ./TCP/in_pcb.o: /usr/include/sys/cdefs.h /usr/include/gnu/stubs.h
@@ -562,12 +548,8 @@ ParsecSimulation.o: ./include/Common.h ./include/Util.h /usr/include/assert.h
 ./rip/bellmanford.o: /usr/include/bits/huge_val.h /usr/include/bits/mathdef.h
 ./rip/bellmanford.o: /usr/include/bits/mathcalls.h
 ./rip/bellmanford.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/float.h
-./rip/bellmanford.o: ./include/dvmrp.h /usr/include/unistd.h
-./rip/bellmanford.o: /usr/include/bits/posix_opt.h
-./rip/bellmanford.o: /usr/include/bits/confname.h /usr/include/getopt.h
-./rip/bellmanford.o: ./include/Common.h ./include/debug.h ./rip/ripvars.h
-./rip/bellmanford.o: ./include/API.h ./include/ip.h ./rip/bellmanford.h
-./rip/bellmanford.o: rip/ripvars.h ./include/messages.h /usr/include/limits.h
+./rip/bellmanford.o: include/dvmrp.h ./rip/bellmanford.h rip/ripvars.h
+./rip/bellmanford.o: ./include/messages.h /usr/include/limits.h
 ./rip/bellmanford.o: /usr/include/bits/posix1_lim.h
 ./rip/bellmanford.o: /usr/include/bits/local_lim.h
 ./rip/bellmanford.o: /usr/include/linux/limits.h
@@ -598,12 +580,8 @@ ParsecSimulation.o: ./include/Common.h ./include/Util.h /usr/include/assert.h
 ./bgp/bgp.o: /usr/include/bits/huge_val.h /usr/include/bits/mathdef.h
 ./bgp/bgp.o: /usr/include/bits/mathcalls.h
 ./bgp/bgp.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/float.h
-./bgp/bgp.o: ./include/dvmrp.h /usr/include/unistd.h
-./bgp/bgp.o: /usr/include/bits/posix_opt.h /usr/include/bits/confname.h
-./bgp/bgp.o: /usr/include/getopt.h ./include/Common.h ./include/debug.h
-./bgp/bgp.o: ./rip/ripvars.h ./include/API.h ./include/ip.h ./include/API.h
-./bgp/bgp.o: ./rip/bellmanford.h rip/ripvars.h ./bgp/bgp.h
-./bgp/bgp.o: ./include/messages.h /usr/include/limits.h
+./bgp/bgp.o: include/dvmrp.h include/API.h ./rip/bellmanford.h rip/ripvars.h
+./bgp/bgp.o: ./bgp/bgp.h ./include/messages.h /usr/include/limits.h
 ./bgp/bgp.o: /usr/include/bits/posix1_lim.h /usr/include/bits/local_lim.h
 ./bgp/bgp.o: /usr/include/linux/limits.h /usr/include/bits/posix2_lim.h
 ./include/API.o: /usr/include/sys/types.h /usr/include/features.h
@@ -660,7 +638,7 @@ ParsecSimulation.o: ./include/Common.h ./include/Util.h /usr/include/assert.h
 ./include/messages.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/stdarg.h
 ./include/messages.o: /usr/include/bits/types.h /usr/include/libio.h
 ./include/messages.o: /usr/include/_G_config.h /usr/include/bits/stdio_lim.h
-./include/ParsecSimulation.o: /usr/bin/jdk1.2.2/include/jni.h
+./include/ParsecSimulation.o: /usr/bin/jdk1.3/jdk1.3/include/jni.h
 ./include/ParsecSimulation.o: /usr/include/stdio.h /usr/include/features.h
 ./include/ParsecSimulation.o: /usr/include/sys/cdefs.h
 ./include/ParsecSimulation.o: /usr/include/gnu/stubs.h
@@ -669,7 +647,7 @@ ParsecSimulation.o: ./include/Common.h ./include/Util.h /usr/include/assert.h
 ./include/ParsecSimulation.o: /usr/include/bits/types.h /usr/include/libio.h
 ./include/ParsecSimulation.o: /usr/include/_G_config.h
 ./include/ParsecSimulation.o: /usr/include/bits/stdio_lim.h
-./include/ParsecSimulation.o: /usr/bin/jdk1.2.2/include/linux/jni_md.h
+./include/ParsecSimulation.o: /usr/bin/jdk1.3/jdk1.3/include/linux/jni_md.h
 ./include/path.o: /usr/include/string.h /usr/include/features.h
 ./include/path.o: /usr/include/sys/cdefs.h /usr/include/gnu/stubs.h
 ./include/path.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/stddef.h
@@ -879,14 +857,4 @@ ParsecSimulation.o: ./include/Common.h ./include/Util.h /usr/include/assert.h
 ./include/rreq.o: /usr/include/bits/posix_opt.h /usr/include/bits/confname.h
 ./include/rreq.o: /usr/include/getopt.h
 ./rip/bellmanford.o: rip/ripvars.h
-./bgp/bgp.o: ./include/dvmrp.h /usr/include/unistd.h /usr/include/features.h
-./bgp/bgp.o: /usr/include/sys/cdefs.h /usr/include/gnu/stubs.h
-./bgp/bgp.o: /usr/include/bits/posix_opt.h /usr/include/bits/types.h
-./bgp/bgp.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/stddef.h
-./bgp/bgp.o: /usr/include/bits/confname.h /usr/include/getopt.h
-./bgp/bgp.o: ./include/time.h ./include/Common.h ./include/debug.h
-./bgp/bgp.o: ./rip/ripvars.h ./include/API.h /usr/include/sys/types.h
-./bgp/bgp.o: /usr/include/endian.h /usr/include/bits/endian.h
-./bgp/bgp.o: /usr/include/sys/select.h /usr/include/bits/select.h
-./bgp/bgp.o: /usr/include/bits/sigset.h /usr/include/sys/sysmacros.h
-./bgp/bgp.o: ./include/ip.h ./include/API.h
+./bgp/bgp.o: include/dvmrp.h include/API.h

@@ -148,7 +148,7 @@ entity Ralloc(ename creator, int idnum, int trace_level,int meas_type, ename sta
  *
  *-------------------------------------------------------------------------*/
 
-int add_node(Alloc_info *alc, ADDRESS node_id, int iface_num,struct link_char *ifaces, int ntype, int domainnum, int meas_type) 
+int add_node(Alloc_info *alc, ADDRESS node_id, int iface_num, const struct link_char *ifaces, int ntype, int domainnum, int meas_type) 
 {
     int nnum, i, ennum;
     
@@ -1792,7 +1792,7 @@ int find_anode(Alloc_info *ainfop, ADDRESS node_id)
  *
  *--------------------------------------------------------------------*/
 
-int add_egress(Alloc_info *ainfop, ADDRESS node_addr, int brd_num, ADDRESS *brouter_addr) 
+int add_egress(Alloc_info *ainfop, ADDRESS node_addr, int brd_num, const ADDRESS *brouter_addr) 
 {
     int i, nindex, egr_num;
     
@@ -1824,7 +1824,7 @@ int add_egress(Alloc_info *ainfop, ADDRESS node_addr, int brd_num, ADDRESS *brou
  *
  *---------------------------------------------------------------------*/
 
-int add_bbs(Alloc_info *ainfop, int domainnum, ename *BBent) 
+int add_bbs(Alloc_info *ainfop, int domainnum, const ename *BBent) 
 {
     int i;
     

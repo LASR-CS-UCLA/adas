@@ -1019,7 +1019,7 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
 				      if (Nodes[k].type == RECEIVER)
 					  who++;
 
-				  send reroute_request{rep.dest, rep.cost} to ParsecReceivers[who-1];
+				  send reroute_request{rep.dest[0], rep.cost} to ParsecReceivers[who-1];
 				} /* HANDOFF */
 			  start = simclock();
 			  internal_steps = rep.cost;
@@ -1028,7 +1028,7 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
 		      }
 		  
 		  if (!nogui)
-		      usleep(delay*1000); 
+		      sleep(delay*1000); 
 	      }
 	} /* while(1) */
 } /* simulate() */
