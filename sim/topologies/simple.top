@@ -1,20 +1,18 @@
 V2
 groups: 0
 domains: 1
-121.23.12.0/24
+21.23.12.0/24
 nodes: 10
-irouter:S,0,247,92
-irouter:S,0,188,154
-irouter:S,0,311,149
-irouter:S,0,315,255
-irouter:S,0,190,250
-irouter:S,0,261,304
-irouter:S,0,261,304
-receiver:0,udp,-1,false,265,382
-sender:0,udp,exp,be,120.0,10.0,200.0,1.2,10.0,1.1,1.0,0.0,252,400,start:10,0,0
-sender:0,udp,exp,be,120.0,10.0,200.0,1.2,10.0,1.1,1.0,0.0,252,400,start:10,0,0
-bind:8,7
-bind:9,7
+irouter:S,0,158,81
+irouter:S,0,127,156
+irouter:S,0,213,145
+irouter:S,0,207,242
+irouter:S,0,123,222
+irouter:S,0,183,296
+irouter:S,0,73,81
+receiver:0,udp,-1,false,266,373
+sender:0,udp,exp,be,120.0,10.0,200.0,1.2,10.0,1.1,1.0,0.0,255,77,start:10,0,0
+sender:0,udp,exp,be,120.0,10.0,200.0,1.2,10.0,1.1,1.0,0.0,294,149,start:10,0,0
 numlinks:10
 link:0,6,75,100,500000,red:0,20,20
 link:1,0,75,100,500000,red:0,20,20
@@ -26,3 +24,5 @@ link:5,3,75,100,500000,red:0,20,20
 link:7,5,75,100,500000,red:0,20,20
 link:8,2,75,100,500000,red:0,20,20
 link:9,2,75,100,500000,red:0,20,20
+bind:8,7
+bind:9,7
