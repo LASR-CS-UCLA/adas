@@ -23,10 +23,12 @@ class Edge {
 	Color edge_color = Color.black; 
 	Color from_color = Color.gray;
 	Color to_color =  Color.gray;
-	boolean has_packet = false;
+	boolean has_packet = false, had_packet=false;
 	int pos = 1;
 	boolean has_color = false;  // variable to show if edge should be treated
 			   // differently as far as coloring is concerned
+	int oldx0, oldy0, oldx1, oldy1, oldx2, oldy2, oldx3, oldy3;
+	double alpha;
 
 	public boolean hasColor() {
 		return has_color;

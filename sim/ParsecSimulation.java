@@ -145,6 +145,7 @@ class ParsecSimulation {
 	public native int NativeAddTCPSender(int domain, int dest0, int dest1, int dest2, int dest3, int dest4, double srate,
 		int r, int s, int t, int data, int sleep, int start);
 	public native int NativeRemoveSender(int serverID);
+	public native int NativeNone();
 	public native int NativeAddReceiver(int domain, long a, int b);
 	public native int NativeAddTCPReceiver(int domain);
 	public native int NativeRemoveReceiver(int serverID);
@@ -176,7 +177,7 @@ class ParsecSimulation {
   }*/
 
   synchronized public void UpdateColors(int message_type, int srcnode,
-			   int fromnode, int tonode,  int time_now) {
+			   int fromnode, int tonode,  int time_now, int dest) {
 	// first we must locate the edge in question
 		int from = panel.findNodeWithID( fromnode );
 		int to = panel.findNodeWithID( tonode );
@@ -212,7 +213,17 @@ class ParsecSimulation {
                 	panel.edges[x].srcnode = srcnode;
 		}
 		else
+	        {
+			panel.edges[x].edge_color = Color.magenta;
 			panel.edges[x].is_visible = false;
+			panel.changed=true;
+		}
+		}
+		else if (message_type==GraphPanel.TOPOLOGY)
+		{
+			System.out.println("TOPOLOGY received");
+			for (int i=0;i<3;i++)
+			    System.out.println("");
 		}
 		panel.update();	
   } // UpdateColors()	

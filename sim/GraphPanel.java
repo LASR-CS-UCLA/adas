@@ -5,8 +5,7 @@ import java.awt.event.*;
 import javax.swing.*;
 import java.io.*;
 
-
-class GraphPanel extends Canvas implements Runnable {
+class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentListener {
  static Color colors[]={Color.red, Color.blue, Color.cyan, Color.green, Color.gray, Color.magenta, Color.orange,
         Color.pink, Color.white, Color.yellow, Color.black};
    static int taken[]={-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1}; 
@@ -21,7 +20,7 @@ class GraphPanel extends Canvas implements Runnable {
   final String Tspec_defaults[] =
   {"8000", "10", "200", "1.2", "10", "1.1", "1", "0"};
   final int zero_m[] = {0, 0, 0, 0, 0};
-
+  boolean simulate = false;
   final static int ADD_ROUTER = 0,
     ADD_RECEIVER = 1, ADD_SENDER = 2, ADD_EDGE = 3,
 		ADD_BROUTER = 4, ADD_DOMAIN = 5, 
@@ -44,6 +43,7 @@ class GraphPanel extends Canvas implements Runnable {
 	DATA = 11,
 	TIME = 12,
 	FAILED = 10,
+	TOPOLOGY = 14,
 	RSVP_MAX_MSGTYPE = 13;
 
   final public static int IROUTER=0, BROUTER=1;
@@ -72,8 +72,8 @@ class GraphPanel extends Canvas implements Runnable {
   int next_domain_num = 1;
   int cur_domain = 0;
 
-  private double scale = 1.0; 	// used for Zooming In/Out
-
+  private double scale = 1.0;// used for Zooming In/Out
+  boolean changed = false;
   Mcast mcast[] = new Mcast[MAX_MCAST_GROUPS];
 
   Thread relaxer;	// This is the thread? (look start!)
@@ -110,6 +110,7 @@ class GraphPanel extends Canvas implements Runnable {
 
   public GraphPanel(Graph g, int port, String debugArgs[]) {
 		parent_graph = g;
+		setBackground(Color.white);
 		addMouseListener(new MouseAdapter() {
       public void mousePressed(MouseEvent evt) {
 				GraphPanel.this.mousePressed(parent_graph, evt);
@@ -129,17 +130,19 @@ class GraphPanel extends Canvas implements Runnable {
 				GraphPanel.this.mouseDragged(evt);
       }
     });
-
-		line = false;
+	addFocusListener(this);
+	line = false;
     simulation = new ParsecSimulation(g, this, port, debugArgs);
   } // GraphPanel();
 
   public void zoom_in(Graphics g) {
+		changed=true;
 		scale *= 1.25;
 		System.out.println("Scale now is" + scale);
   }
 
   public void zoom_out(Graphics g) {
+		changed=true;
 		scale *= 0.8;
 		System.out.println("Scale now is" + scale);
   }
@@ -422,6 +425,7 @@ class GraphPanel extends Canvas implements Runnable {
 				simulation.RemoveDirectedEdge(efrom, eto);
 				// in our simulation edges are biderectional... so next line not needed
 				//simulation.RemoveDirectedEdge(eto, efrom);
+				changed = true;
 				return;
 			}
 		}
@@ -449,28 +453,29 @@ class GraphPanel extends Canvas implements Runnable {
 				renameEdge(nnodes, i);
 			}	
 		}
+	changed = true;
   }
 
 
   public void run() {
     while (true) {
-      relax();
-      if (random && (Math.random() < 0.03)) {
-				Node n = nodes[(int)(Math.random() * nnodes)];
-				if (!n.fixed) {
-					n.x += 100*Math.random() - 50;
-					n.y += 100*Math.random() - 50;
-				}
-      }
-      try {
-				Thread.sleep(100);
-      }
-      catch (InterruptedException e) {
-				break;
-      }
-    }
+
+        if (simulate)  {
+         	simulation.readTimeUpdate();
 		repaint();
-  }
+        }
+	else //if (changed)
+	{
+		//changed=true;
+		repaint();
+	}
+	try{
+		Thread.sleep(100);
+		}
+	catch(Exception e)
+	{}
+	}
+}
 
   synchronized void relax() {
     for (int i = 0 ; i < nedges ; i++) {
@@ -606,7 +611,7 @@ class GraphPanel extends Canvas implements Runnable {
 					lbl += " NR";
 				else
 					lbl += " T";
-		
+				
 				g.setColor(stressColor);
 				g.drawString(lbl, x1 + (x2-x1)/2, y1 + (y2-y1)/2);
 				g.setColor(edgeColor);
@@ -615,7 +620,7 @@ class GraphPanel extends Canvas implements Runnable {
 		} /* do all the edges first */
     
 		for (int i = 0 ; i < nnodes ; i++) {
-			nodes[i].paintNode(g, pick, sfm, xscale, yscale, xoffset, yoffset);
+			nodes[i].paintNode(g, pick, sfm, xscale, yscale, xoffset, yoffset, true);
 		}
 		
 		g.setColor(Color.black);
@@ -628,17 +633,17 @@ class GraphPanel extends Canvas implements Runnable {
 
   // Update:
   public void update(Graphics g) {
-		
+	
     Dimension d = getSize();
 		double display_bw;
 		Polygon domain;
 		int cur_domain;
-	
-    if ((offscreen == null)|| (d.width != offscreensize.width) ||
-    (d.height != offscreensize.height)) {
-      offscreen = createImage(d.width, d.height);
+	 
+    if (true) //(offscreen == null)|| (d.width != offscreensize.width) || (d.height != offscreensize.height)) 
+   {
+      //offscreen = createImage(d.width, d.height);
       offscreensize = d;
-      offgraphics = offscreen.getGraphics();
+      offgraphics = getGraphics();
       offgraphics.setFont(getFont());
     }
 
@@ -652,8 +657,11 @@ class GraphPanel extends Canvas implements Runnable {
       offgraphics.setFont(new Font("SansSerif", Font.PLAIN, 4));
 	
     offgraphics.setColor(getBackground());
-    offgraphics.fillRect(0, 0, d.width, d.height);
-    
+    if (changed)
+    {
+	System.out.println("Repainting, value changed");
+    	offgraphics.fillRect(0, 0, d.width, d.height);
+    }
     // we don't have view overlap ALTHOUGH perhaps we should have to
     // show group memberships ??????
 
@@ -664,6 +672,8 @@ class GraphPanel extends Canvas implements Runnable {
       int y1 = (int)(nodes[e.from].y * scale);
       int x2 = (int)(nodes[e.to].x * scale);
       int y2 = (int)(nodes[e.to].y * scale);
+      int x3, y3, x20=0, x10=0, y20=0, y10=0, x0, y0;
+      double ad=0;
       int len = (int)Math.abs(Math.sqrt((x1-x2)*(x1-x2) +
                               (y1-y2)*(y1-y2)) - e.len);
 
@@ -674,21 +684,46 @@ class GraphPanel extends Canvas implements Runnable {
 				offgraphics.setColor(new Color(170,170,170));
 			else
 				offgraphics.setColor(e.edge_color);
-      if (e.is_visible)		
+      if(changed)
+      {
       	offgraphics.drawLine(x1, y1, x2, y2);
-      else
-	offgraphics.drawString("X",midpoint_x, midpoint_y);
-      int x_pos=e.pos*midpoint_x;
-      int y_pos=e.pos*midpoint_y;
+      if (!e.is_visible)		
+	offgraphics.drawString("Failed link", x1+midpoint_x*2, y1+midpoint_y*2);
+      }
+      x10 = (int)(nodes[e.fromnode].x * scale);
+      y10 = (int)(nodes[e.fromnode].y * scale);
+      x20 = (int)(nodes[e.tonode].x * scale);
+      y20 = (int)(nodes[e.tonode].y * scale);
+      if (x10>x20)
+      {
+       	int temp=x10;
+       	int temp2=y10;
+       	x10=x20;y10=y20;
+       	x20=temp;y20=temp2;
+      }
+      int xd=x20-x10;
+      int yd=y10-y20;
+      int d1=10, d2=5;
+      double alpha=Math.atan((double)yd/xd);
+      ad=(alpha/3.14)*180;
+      //System.out.println(""+x10+","+y10+" | "+x20+","+y20+" "+xd+" "+yd+" "+alpha+" "+ad);
 
-			Color oldColor = offgraphics.getColor();
+      Color oldColor = offgraphics.getColor();
 			if(!nodes[e.from].isBB() && !nodes[e.to].isBB()) {
-		/*
-				offgraphics.setColor(e.from_color);
-				offgraphics.fillOval(x1+midpoint_x-4/2, y1+midpoint_y-4/2,(int)(4* scale),(int)(4*scale));
-				offgraphics.setColor(e.to_color);
-				offgraphics.fillOval(x2-midpoint_x-4/2, y2-midpoint_y-4/2,(int)(4*scale),(int)(4*scale));
-		*/
+			if (e.had_packet)
+			{
+				int xarray[]={e.oldx0, e.oldx1, e.oldx2, e.oldx3};
+				int yarray[]={e.oldy0, e.oldy1, e.oldy2, e.oldy3};
+				offgraphics.setColor(Color.white);
+				//offgraphics.drawPolygon(xarray, yarray, 4);
+				//offgraphics.fillPolygon(xarray, yarray, 4);
+				offgraphics.fillOval(e.oldx0, e.oldy0,10,10);
+				e.had_packet=false;
+				offgraphics.setColor(Color.black);
+				offgraphics.drawLine(e.oldx0, e.oldy0, e.oldx1, e.oldy1);
+				for(int ij=0;ij<1000;ij++);
+			}
+
 				if (e.has_packet)
 				{
 					Color packColor;
@@ -707,16 +742,30 @@ class GraphPanel extends Canvas implements Runnable {
 					else
 						packColor=colors[j];
 					offgraphics.setColor(packColor);
-      					x1 = (int)(nodes[e.fromnode].x * scale);
-      					y1 = (int)(nodes[e.fromnode].y * scale);
-      					x2 = (int)(nodes[e.tonode].x * scale);
-      					y2 = (int)(nodes[e.tonode].y * scale);
-      					midpoint_x = (x2-x1)/4;
-      					midpoint_y = (y2-y1)/4;
-      					x_pos=e.pos*midpoint_x;
-     			 		y_pos=e.pos*midpoint_y;
-
-					offgraphics.fillRect(x1+x_pos, y1+y_pos,(int)(10* scale),(int)(10*scale));
+      					midpoint_x = (int)Math.round((x20-x10)/4.0);
+      					midpoint_y = (int)Math.round((y20-y10)/4.0);
+      					x0=x10+e.pos*midpoint_x;
+      					y0=y10+e.pos*midpoint_y;
+					x1=x0+(int)Math.round(d1*scale*Math.cos(alpha));
+					y1=y0-(int)Math.round(d1*scale*Math.sin(alpha));
+					x2=x1-(int)Math.round(d2*scale*Math.sin(alpha));
+					y2=y1-(int)Math.round(d2*scale*Math.cos(alpha));
+					x3=x0-(int)Math.round(d2*scale*Math.sin(alpha));
+					y3=y0-(int)Math.round(d2*scale*Math.cos(alpha));
+					int xarray[]={x0, x1, x2, x3};
+					int yarray[]={y0, y1, y2, y3};
+					//offgraphics.drawPolygon(xarray, yarray, 4);
+					//offgraphics.fillPolygon(xarray, yarray, 4);
+					offgraphics.fillOval(x0, y0,10,10);
+					e.oldx0=x0;
+					e.oldy0=y0;
+					e.oldx1=x1;
+					e.oldy1=y1;	
+					e.oldx2=x2;
+					e.oldy2=y2;	
+					e.oldx3=x3;
+					e.oldy3=y3;
+					e.had_packet=true;	
 					e.pos++;
 					if (e.pos==4)
 					{
@@ -728,7 +777,7 @@ class GraphPanel extends Canvas implements Runnable {
 	  
 			offgraphics.setColor(oldColor);
 
-			if (stress) {
+			if (stress && changed) {
 				String lbl = new Long(e.delay).toString();
 				lbl += "ms,";
 				if(e.bw >= 1000000) {
@@ -748,20 +797,31 @@ class GraphPanel extends Canvas implements Runnable {
 					lbl += "NR";
 				else
 					lbl += " T";
-		
+				lbl="";
+				lbl+=x10;
+				lbl+=", ";
+				lbl+=y10;
+				lbl+="  ";
+				lbl+=x20;
+				lbl+=", ";
+				lbl+=y20;
+				lbl+=" d ";
+				lbl+=(int)ad;
 				offgraphics.setColor(stressColor);
 				offgraphics.drawString(lbl, x1 + (x2-x1)/2, y1 + (y2-y1)/2);
 				offgraphics.setColor(edgeColor);
 			}
-
     }
-    
+
     FontMetrics fm = offgraphics.getFontMetrics();
 
+    if (changed)
     for (int i = 0 ; i < nnodes ; i++) {
-      nodes[i].paintNode(offgraphics, pick, fm, scale, scale, 0, 0);
+
+      //nodes[i].paintNode(offgraphics, pick, fm, scale, scale, 0, 0, true);
 
      //binding connections with receivers
+      
       if (nodes[i].isSender())
 	{
 	    	offgraphics.setColor(Color.red);
@@ -783,37 +843,18 @@ class GraphPanel extends Canvas implements Runnable {
       offgraphics.drawLine((int)pick.x, (int)pick.y, where.x, where.y);
 
 		offgraphics.setFont(sans_serif8);
-    offgraphics.drawString(infoMessage, 10, 10);
+    		offgraphics.drawString(infoMessage, 10, 10);
 
 		// Now Draw a Polygon around each domain
 
-		/*
-		cur_domain =nodes[0].domain_num;
-		domain = new Polygon();
-		domain.addPoint((int)nodes[0].x, (int)nodes[0].y);
-
-		for (int i = 0 ; i < nnodes ; i++) {
-			if(nodes[i].domain_num == cur_domain && nodes[i].isBRouter()) {
-				// add a node in current polygon
-				domain.addPoint((int)nodes[i].x, (int)nodes[i].y);
-			} else {
-				// Finish this domain and start a new one
-				offgraphics.drawPolygon(domain);
-				offgraphics.setColor(Color.blue);
-				offgraphics.fillPolygon(domain);
-
-				domain = new Polygon();
-				cur_domain = nodes[i].domain_num;
-				domain.addPoint((int)nodes[0].x, (int)nodes[0].y);
-			}
+    if (changed)
+    {
+    for (int i = 0 ; i < nnodes ; i++) 
+      nodes[i].paintNode(offgraphics, pick, fm, scale, scale, 0, 0, true);
     }
-		*/
-	
-    g.drawImage(offscreen, 0, 0, null);   // IMPORTANT!!!!!!!
-		offgraphics.dispose();
 
-    Dimension dim=parent_graph.getSize();
-		
+    //setVisible(true);
+    changed = false;
   } // update()
 
   private void updateInfoMessage(Node pick) {
@@ -1247,6 +1288,7 @@ class GraphPanel extends Canvas implements Runnable {
 		else if (move){
 			pick.x = scaled_x;
 			pick.y = scaled_y;
+			changed=true;
 		}
 		repaint();
   }
@@ -1313,7 +1355,8 @@ class GraphPanel extends Canvas implements Runnable {
 						((Sender)pointone).dest_addr[i]=((Sender)pointone).dest_addr[i+1];
 					}
 					pointone.num_of_receivers--;
-					System.out.println("Deleted binding between "+pointone.lbl+" and "+newPick.lbl);					
+					System.out.println("Deleted binding between "+pointone.lbl+" and "+newPick.lbl);			
+					changed = true;		
 				}
 			else
 				System.out.println("No such binding");
@@ -1323,6 +1366,7 @@ class GraphPanel extends Canvas implements Runnable {
 			System.out.println("adding link between "+pointone.lbl+" and "+newPick.lbl);
                         ((Sender)pointone).dest_addr[pointone.num_of_receivers] = index;
 			pointone.num_of_receivers++;
+			changed = true;
 			}
 		}
 		}
@@ -1381,6 +1425,7 @@ class GraphPanel extends Canvas implements Runnable {
     else  if (move) {
 			pick.x = scaled_x;
 			pick.y = scaled_y;
+			changed=true;
     }
     pick.fixed = pickfixed;
     pick = null;
@@ -1454,9 +1499,31 @@ class GraphPanel extends Canvas implements Runnable {
 			return i;
 	return -1;
 	}
-
+void SimulateNSteps(int delay, int step, boolean nogui)
+{
+ 	simulation.SimulateNSteps(delay, step, nogui);
+        simulate = true;
 }
 
+public void focusGained(FocusEvent e)
+{
+	changed=true;
+	//repaint();
+}
+public void focusLost(FocusEvent e)
+{
+	changed=true;
+	//repaint();
+}
+
+public void adjustmentValueChanged(AdjustmentEvent e)
+{
+        System.out.println("scrolled");
+        changed=true;
+        repaint();
+}
+
+}
 class WarnDialog extends Dialog implements ActionListener {
   TextField field;
   Button b;

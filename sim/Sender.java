@@ -40,7 +40,7 @@ class Sender extends Node {
 
   
   public void paintNode(Graphics g, Node pick, FontMetrics fm, double xscale,
-						double yscale, double xoffset, double yoffset)
+						double yscale, double xoffset, double yoffset, boolean visible)
 	{
 	  int w;
 	  int x = (int) (((double) this.x * xscale) + xoffset);
@@ -100,6 +100,12 @@ class Sender extends Node {
 		w = w2;
 	  
 	  int h = 2*fm.getHeight() + 2;
+    	  if (!visible)
+        	{
+                g.clearRect(x - w/2, y - h/2 , w, h);
+                return;
+        	}
+
 	  g.fillRect(x - w/2, y - h/2, w, h);
 	  g.setColor(Color.black);
 	  g.drawRect(x - w/2, y - h/2, w-1, h-1);

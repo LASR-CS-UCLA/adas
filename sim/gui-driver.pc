@@ -298,6 +298,7 @@ void check_request(int s, int seed, int trace_level)
 	    case REMOVE_RECEIVER:
 	    case REMOVE_ROUTER:
 		/* simply overwite the removed node with the last one */
+		printf("REMOVING ROUTER %d\n",req.which);
 		Nodes[req.which] = Nodes[n_nodes-1];
 		Nodes[req.which].id = req.which;
 		n_nodes--;
@@ -1037,6 +1038,24 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
 			} 
  		  
 	      }
+	or
+	    receive(Topology event)
+	   {
+			  int i;
+			  rep.type = TOPOLOGY;
+			  rep.which = 0;
+			  printf("GUI DRIVER SENDING TOPOLOGY\n");
+		          for(i=0;i<MAX_REC_NUM;i++)
+			  {
+			  rep.dest[i] = event.topology[i];
+			  printf("%d ",rep.dest[i]);
+			  }
+			  write_data(sock, (char *)&rep, sizeof(Request));
+		  	  send Upcall{
+		      		TIME, -1, self, 0, 0, 0, simclock()
+		  	  } to self after GUI_TIMER_INTERVAL;
+                         continue;
+	  }
 	} /* while(1) */
 } /* simulate() */
 

@@ -1,4 +1,4 @@
-
+	
 import java.util.*;
 import java.awt.*;
 import java.awt.event.*;
@@ -9,9 +9,9 @@ import java.io.*;
 
 ///////////////////////////////////////////////////////////////////////
 
-public class Graph extends JFrame implements ActionListener, ItemListener, TextListener, WindowListener 
+public class Graph extends JFrame implements ActionListener, ItemListener,
+TextListener, WindowListener, ComponentListener
 {
-
   final public static int IROUTER=0, BROUTER=1;
   final public static int UDP_SENDER = 0;
   final public static int TCP_SENDER = 1;
@@ -26,7 +26,7 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
 		sans_serif6 = new Font("SansSerif", Font.PLAIN, 6);
 		sans_serif8 = new Font("SansSerif", Font.PLAIN, 8);
 	}	 
-	
+  FileDialog f;	
   MenuBar my_menubar;
   Button ZoomIn, ZoomOut;
   GraphPanel my_panel;
@@ -88,9 +88,9 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
 					LoadTopology_V2(debugArgs[1]);
 				else
 					LoadTopology_legacy(debugArgs[1]);
-				this.repaint();
-				my_panel.setVisible(true);
 				x.close();
+				my_panel.changed=true;
+				my_panel.repaint();
 			}
 			catch (java.io.IOException e) {
 				System.out.println("Could not open topology file");
@@ -101,6 +101,7 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
 			int step = Integer.parseInt(debugArgs[2]);
 			
 			my_panel.simulation.SimulateNSteps(0, step, true);
+			
 			while (batch_time < step) {
 				my_panel.simulation.readTimeUpdate();
 				System.out.println("Time now is: "+batch_time);
@@ -121,6 +122,11 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
 	s=new ScrollPane(ScrollPane.SCROLLBARS_ALWAYS);
         TextArea t=new TextArea();
 	s.add(my_panel);
+	s.addComponentListener(this);
+	Adjustable ha=s.getHAdjustable();
+	Adjustable va=s.getVAdjustable();
+	ha.addAdjustmentListener(my_panel);
+	va.addAdjustmentListener(my_panel);
 	getContentPane().add("Center", s);
 	Panel north = new Panel();
     	getContentPane().add("North", north);
@@ -368,8 +374,10 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
 			System.out.println("Here");
 
 			if (menuItemName.equals("Load Topology"))
+			{
 				LoadTopology();
-
+				my_panel.changed=true;
+			}
 			if (menuItemName.equals("Save Topology"))
 				SaveTopology();
 			if(menuItemName.equals("Print Topology"))
@@ -473,10 +481,10 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
 				for (int l = 0; l < my_panel.nnodes; l++)
 					my_panel.nodes[l].fixed = true;
 				start = Integer.parseInt(time.getText());
-				my_panel.simulation.SimulateNSteps(delay, step, nogui);
-				while(Integer.parseInt(time.getText()) - start < step)  {
-					my_panel.simulation.readTimeUpdate();
-				}
+				my_panel.SimulateNSteps(delay, step, nogui);
+				//while(Integer.parseInt(time.getText()) - start < step)  {
+				//	my_panel.simulation.readTimeUpdate();
+				//}
 				message.setText("Ready");
 
 			} else if(buttonName.equals("Zoom In")) {
@@ -645,10 +653,12 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
 	
 	  System.out.println("Graph.LoadTopology was called");
 	  
-	  FileDialog f = new FileDialog(this, "Load Topology", FileDialog.LOAD);
+	  f = new FileDialog(this, "Load Topology", FileDialog.LOAD);
 	  f.show();	                        // Display the dialog and block.
 	  
+	  f.hide();
 	  String filename = f.getDirectory();   // Get the user's response
+	  f.dispose();
 	  if (filename == null)
 		  return;
 
@@ -658,6 +668,8 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
 		  return;
 	  System.out.println("filename = " + filename);
 	  
+          System.out.println("Hiding");
+	  my_panel.changed=true;
 	  try {
 		  FileInputStream x = new FileInputStream(filename);
 		  InputStreamReader y = new InputStreamReader(x);
@@ -669,8 +681,14 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
 			  LoadTopology_V2(filename);
 		  else
 			  LoadTopology_legacy(filename);
-    		  setSize(getSize());  // for the WHOLE thing (I think...)
-		  x.close();
+		  my_panel.changed=true;
+		  my_panel.repaint();
+		  BufferedReader in=new BufferedReader(new InputStreamReader(System.in));
+        	  try{
+        		//int x1=Integer.parseInt(in.readLine());
+		  }
+		  catch (Exception e) {}
+		  //my_panel.repaint();
 	  }
 	  catch (java.io.IOException e) {
 		System.out.println("FILE I/O Error");
@@ -767,9 +785,13 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
 		catch (java.io.IOException e) {
 			System.out.println("FILE I/O Error");
 		}
+		System.out.println("v2");
 		my_panel.setSize(maxx+20, maxy+20);
+		System.out.println("before");
+		my_panel.changed=true;
 		my_panel.repaint();
-		System.out.println("Repaint called");
+		System.out.println("after");
+		System.out.println("Repaint was called from ltv2");
   } // LoadTopology_V2()
 	
 
@@ -1002,6 +1024,7 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
 		catch (java.io.IOException e) {
 			System.out.println("FILE I/O Error");
 		}
+		my_panel.changed=true;
 		my_panel.repaint();
 		System.out.println("Repaint called");
   } // LoadTopology_Legacy() 
@@ -1817,34 +1840,73 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
 
 public void windowClosed(WindowEvent e)
 {
+ 	System.out.println("closed");	
 	my_panel.simulation.QuitSimulation();
 	System.exit(0);
 }
 
 public void windowIconified(WindowEvent e)
 {
+ 	System.out.println("iconified");
 }
 
 public void windowActivated(WindowEvent e)
 {
+ 	System.out.println("activated");
+  	my_panel.changed=true;
+   	my_panel.repaint();
 }
 
 public void windowClosing(WindowEvent e)
 {
+ 	System.out.println("closing");
 	my_panel.simulation.QuitSimulation();
 	System.exit(0);
 }
 
 public void windowDeactivated(WindowEvent e)
 {
+ 	System.out.println("deactivated");
+  	my_panel.changed=true;
+   	my_panel.repaint();
 }
 
 public void windowDeiconified(WindowEvent e)
 {
+ 	System.out.println("deiconified");
+  	my_panel.changed=true;
+   	my_panel.repaint();
 }
 
 public void windowOpened(WindowEvent e)
 {
+ 	System.out.println("Opened");
+  	my_panel.changed=true;
+   	my_panel.repaint();
+}
+
+public void componentHidden(ComponentEvent e)
+{
+ 	System.out.println("hidden");
+}
+
+public void componentShown(ComponentEvent e)
+{
+ 	System.out.println("shown");
+	my_panel.changed=true;
+	my_panel.repaint();
+}
+
+public void componentMoved(ComponentEvent e)
+{
+ 	System.out.println("moved");
+}
+
+public void componentResized(ComponentEvent e)
+{
+ 	System.out.println("resized");
+	my_panel.changed=true;
+	my_panel.repaint();
 }
 
 } // END OF class Graph

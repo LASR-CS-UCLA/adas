@@ -148,7 +148,6 @@ entity CHANNEL(ename creator, int idnum, int success_rate, int meas_type, int tr
 	      } /* receive, channel_packet */
 	    or receive (Terminate tt) 
 	      {
-		  fprintf(stderr, "Channel %d exiting...\n",idnum);
 			
 		  for(i = 0; i < MAX_NODE_PER_ENTITY; i++) 
 		      {
@@ -574,8 +573,6 @@ creator)
 			} to stat;
 		return;
 		}
-		else
-		    printf("me %d lasthop %d nexthop %d dist %d \n",my_id, lasthop, nexthop, dist1);		   
 
 
               } /* receive */
