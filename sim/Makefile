@@ -578,7 +578,7 @@ ParsecSimulation.o: ./include/Common.h ./include/Util.h /usr/include/assert.h
 ./bgp/bgp.o: include/dvmrp.h include/API.h ./rip/bellmanford.h rip/ripvars.h
 ./bgp/bgp.o: ./incoming/ia.h ./rip/ripvars.h ./include/API.h ./include/ip.h
 ./bgp/bgp.o: ./include/Common.h incoming/iavars.h ./bgp/bgp.h
-./bgp/bgp.o: ./include/messages.h /usr/include/limits.h
+./bgp/bgp.o: ./include/stat.h ./include/messages.h /usr/include/limits.h
 ./bgp/bgp.o: /usr/include/bits/posix1_lim.h /usr/include/bits/local_lim.h
 ./bgp/bgp.o: /usr/include/linux/limits.h /usr/include/bits/posix2_lim.h
 ./incoming/ia.o: /usr/include/stdlib.h /usr/include/features.h
