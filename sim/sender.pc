@@ -4,6 +4,7 @@
 #include "stat.h"
 
 int numUDPacketsSent=0;
+FILE* out;
 
 int send_datapacket(FILE *out,  sockaddr_in src, ename channel, traffic_char *schar, unsigned short *seed, int trace_level, ename stat) 
 {
@@ -209,21 +210,11 @@ entity RSVP_Sender(ename driver, sockaddr_in dest[MAX_REC_NUM], int rec_num,sock
     int queue_started = 0;
     int rsvp_on = 0;			/* Do RSVP signaling */
     double r;
-    FILE *out = NULL;
     char fname[64];
     char node_id[10];
     char user_id[20];
     
-    strcpy(fname, SEND_LOG_DIR);
     sprintf(node_id, ".%d", src.sin_addr);
-    strcat(fname, SEND_LOG_NAME);
-    strcat(fname, node_id);
-    out = fopen(fname, "w");
-    if ( out == NULL ) 
-	{
-	    fprintf(out, "Sender %d: can't open %s.\n", src.sin_addr, fname);
-	    exit(-1);
-	}
 
     dseed[0]= dseed[1]= dseed[2]= src.sin_addr +10; /* since addr could be 0 */
     delay = expo(SENDER_DELAY, dseed);
@@ -363,7 +354,6 @@ entity RSVP_Sender(ename driver, sockaddr_in dest[MAX_REC_NUM], int rec_num,sock
 	       } 
 	     or receive (Terminate tt) 
 	       {
-		   fclose(out);	
 		   break;
 	       } 
 	     or receive (ref_timer rt) 

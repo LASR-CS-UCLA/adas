@@ -29,6 +29,9 @@ TextListener, WindowListener, ComponentListener
   MenuBar my_menubar;
   Button ZoomIn, ZoomOut;
   GraphPanel my_panel;
+  TextField domain_number;
+  Choice domain_type;
+  int domaintype=1;
   static int maxx=0, maxy=0;
   int delay, step;
   boolean simulate=false, nogui;
@@ -43,12 +46,11 @@ TextListener, WindowListener, ComponentListener
   Menu file_choices, create_choices, change_choices;
   Checkbox stationaryTopologyCheckbox;
   Checkbox noGUI;
-  static TextField cost_choice, step_choice, upcall_choice;
+  static TextField step_choice, upcall_choice;
   
   Button StepN;
   Label  message,   	// current action message
-	time,			  	// simulation time message
-	domain;	  			// current domain;
+	time;			  	// simulation time message
   static int global_clock = 0;
   int cost = 1;
 	boolean batch = false;
@@ -65,10 +67,10 @@ TextListener, WindowListener, ComponentListener
 		Dimension panel_dim;
 		String version;
 		Toolkit toolkit = getToolkit ();
-    queue = toolkit.getSystemEventQueue ();
-
+    		queue = toolkit.getSystemEventQueue ();
 		/* first check to see if we are going to run in batch mode */
 		if(debugArgs.length == 3) {
+			System.out.println("Batch mode");
 			batch = true;
 			
 			System.out.println("Running in batch mode");
@@ -135,7 +137,7 @@ TextListener, WindowListener, ComponentListener
     Panel south = new Panel();
     add("South", south);
     south.setLayout(gridbag);
-
+    GridBagConstraints c = new GridBagConstraints();
     statuspanel = new ScrollPane(ScrollPane.SCROLLBARS_AS_NEEDED);
     //statuspanel.setSize(150, 400);
     statuspanel.setSize(150, 300);
@@ -227,7 +229,6 @@ TextListener, WindowListener, ComponentListener
 	  this);
     my_menubar.add(change_choices);
 
-    cost_choice = new TextField("1", 3);
         message = new Label("                                     ");
     // this is the longest action string, so put it to do correct pack!
     message.setForeground(Color.red);
@@ -235,18 +236,27 @@ TextListener, WindowListener, ComponentListener
     time = new Label("0000000");
     time.setForeground(Color.blue);
 
-		domain = new Label(new String(String.valueOf(my_panel.cur_domain)));
-		domain.setForeground(Color.blue);
-
     north.add(new Label("Simul Time: "));
     north.add(time);
     north.add(new Label("Cur action: "));
     north.add(message);
     north.add(new Label("  Upcall Delay"));
     north.add(upcall_choice);
-		north.add(new Label("Sec"));
-		north.add(new Label("Cur Domain:"));
-		north.add(domain);
+    c.gridwidth = GridBagConstraints.REMAINDER;
+    Label lab=new Label("Sec");
+    gridbag.setConstraints(lab,c);
+    north.add(lab);
+    domain_type=new Choice();
+    domain_type.add("Stub");
+    domain_type.add("Transit");
+    domain_type.addItemListener(this);
+    north.add(domain_type);
+    north.add(new Label("Cur Domain:"));
+    domain_number=new TextField(" 1 ");
+    domain_number.setText(String.valueOf(my_panel.cur_domain));
+    domain_number.setForeground(Color.blue);
+    north.add(domain_number);
+    north.add(new Label("Cur Domain Type:"));
     addWindowListener(this);
     pack(); 			// adjusts to prefered size
 	
@@ -256,8 +266,7 @@ TextListener, WindowListener, ComponentListener
 		edgeCostCheckbox.setState(false);
     message.setText("Add Interior Router");
 
-    cost_choice.addTextListener(this);
-    
+    domain_number.addTextListener(this);
   } 
 
   // The following three functions were taken from "Java in a Nutshell"
@@ -308,15 +317,13 @@ TextListener, WindowListener, ComponentListener
   public static int getEdgeCost() {
     int cost;
     try {
-      cost = Integer.parseInt(cost_choice.getText());
+      cost = 1;
     }
     catch (java.lang.NumberFormatException e1) {
       cost = 1;
-      cost_choice.setText("1");
     }
     if (cost < 0) {
       cost = 1;
-      cost_choice.setText("1");
     }
     return cost;
   }
@@ -354,10 +361,11 @@ TextListener, WindowListener, ComponentListener
 	  my_panel.next_domain_num = my_panel.cur_domain + 1;
 
 		if(batch == false) {
-			domain.setText(String.valueOf(my_panel.cur_domain));
+			domain_number.setText(String.valueOf(my_panel.cur_domain));
 			my_panel.repaint();
 		}
 	}
+
 
   public void actionPerformed(ActionEvent evt) {
 
@@ -457,7 +465,6 @@ TextListener, WindowListener, ComponentListener
     }
     else if (evt.getSource() instanceof Button) {
       String buttonName = evt.getActionCommand();
-
 			if (buttonName.equals("Step N")) {
 				create_choices.getItem(0).setEnabled(false);
 				create_choices.getItem(1).setEnabled(false);
@@ -483,10 +490,6 @@ TextListener, WindowListener, ComponentListener
 					my_panel.nodes[l].fixed = true;
 				start = Integer.parseInt(time.getText());
 				my_panel.SimulateNSteps(delay, step, nogui);
-				//while(Integer.parseInt(time.getText()) - start < step)  {
-				//	my_panel.simulation.readTimeUpdate();
-				//}
-				message.setText("Ready");
 
 			} else if(buttonName.equals("Zoom In")) {
 				System.out.println("Zooming In");
@@ -506,8 +509,24 @@ TextListener, WindowListener, ComponentListener
 
   public void textValueChanged(TextEvent evt) {
     if (evt.getSource() instanceof TextField) {
-      message.setText("Add Link");
-      my_panel.createType = my_panel.ADD_EDGE;
+      try{
+             my_panel.cur_domain = Integer.parseInt(domain_number.getText());
+	     if (my_panel.cur_domain>my_panel.ndomains)
+	     	{
+			if (my_panel.cur_domain==my_panel.ndomains+1)
+				my_panel.ndomains++;
+			else
+			{
+				my_panel.cur_domain=my_panel.ndomains;
+				domain_number.setText(String.valueOf(my_panel.cur_domain));
+			}
+		}
+	}
+	catch(Exception E)
+	{
+	my_panel.cur_domain=my_panel.ndomains;
+	domain_number.setText(String.valueOf(my_panel.cur_domain));
+	}
     }
   }
 
@@ -518,6 +537,12 @@ TextListener, WindowListener, ComponentListener
     String itemName;
     boolean itemState;
     
+    if (evt.getSource() instanceof Choice)
+    {
+	my_panel.cur_type = domain_type.getSelectedIndex()+1;
+	domaintype = domain_type.getSelectedIndex()+1; 
+    }
+    else
     if (evt.getSource() instanceof CheckboxMenuItem) {
      
     }  
@@ -835,18 +860,12 @@ TextListener, WindowListener, ComponentListener
 					if (val == Graph.IROUTER) {
 						my_panel.addRouter("Router "+i, x_pos, y_pos,
 								    my_panel.simulation.AddRouter(IROUTER,domainnum,2),
-								    2,domainnum, IROUTER);
-						//System.out.println("Adding Interior Router: "
-						//				   + i + "at domain: "+
-						//				   domainnum);
+								    domaintype,domainnum, IROUTER);
 					} else {
 						my_panel.addRouter("Router "+i, x_pos, y_pos,
 										   my_panel.simulation.
 										   AddRouter(BROUTER, domainnum,1),
-										   2,domainnum, BROUTER);
-						//System.out.println("Adding Exterior Router: " + i
-						//				   + " at domain: "+
-						//				   domainnum);
+										   domaintype,domainnum, BROUTER);
 					}
 				} /* Routers */
 				else if (val == Graph.BB) { /* Bandwidth Brokers */

@@ -15,7 +15,7 @@ class Receiver extends Node {
 
   Color groupColor = Color.gray;
 
-  Receiver(int id)
+  Receiver(int id, int dom)
   {
     fixed = stat;
     externalID = id;
@@ -24,6 +24,7 @@ class Receiver extends Node {
     selectColor = Color.pink;
     linked = false;
     myFont=new Font("Arial",Font.BOLD,8);
+    domain_num=dom;
   }
 
 
@@ -40,6 +41,8 @@ class Receiver extends Node {
 	g.setColor(groupColor);
     String str_id = new Integer(externalID).toString();
 	str_id = "R" + str_id;
+    String dom_id = new Integer(domain_num).toString();
+	str_id=str_id+(","+dom_id);
     int w = fm.stringWidth(str_id) + 2;
     int h = w;
 

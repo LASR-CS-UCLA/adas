@@ -6,14 +6,14 @@ class Router extends Node {
 				  * any conflicts with function flash
 				  */
   int rtype;
-
+  int domain_type;
   final public static int  IROUTER = 0, BROUTER =1;
   Router(int id, int domaintype, int domain, int router_type)
   {
     fixed = stat;
     externalID = id;
 		domain_num = domain;
-		domaintype = domaintype;
+		domain_type = domaintype;
 		rtype = router_type;
 		if (this.rtype == IROUTER) {
 				fixedColor = nodeColor = new Color(0, 200, 200);
@@ -44,6 +44,11 @@ class Router extends Node {
 	router_info = new Integer(externalID).toString();
 	router_info += ",";
 	router_info += new Integer(domain_num).toString();
+	router_info += ",";
+        if (domain_type==1)
+		router_info += "S";
+	else
+		router_info += "T";
 	
 	if (this.rtype == IROUTER)
 	  router_type = "IR";

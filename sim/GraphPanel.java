@@ -54,7 +54,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 		sans_serif6 = new Font("SansSerif", Font.PLAIN, 6);
 		sans_serif8 = new Font("SansSerif", Font.PLAIN, 8);
   }
-  
+  int how_long = 0;
   int nnodes;
   Node nodes[] = new Node[MAX_NODES];
   int index=0;
@@ -71,7 +71,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
   static int ndomains = 0;
   int next_domain_num = 1;
   int cur_domain = 0;
-
+  int cur_type = 1;
   private double scale = 1.0;// used for Zooming In/Out
   boolean changed = false;
   Mcast mcast[] = new Mcast[MAX_MCAST_GROUPS];
@@ -195,7 +195,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 
   int addSender(String lbl, int recnum, int id, int stype, int straffic,
 								int start, int stop) {
-		Node n = new Sender(id);
+		Node n = new Sender(id, cur_domain);
 		n.x = (int)(Math.random()*50)+425;
 		n.y = (int)(Math.random()*50)+325;
 		n.lbl = lbl;    // why not in constructor
@@ -203,6 +203,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 		n.sender_traffic = straffic;
 		n.num_of_receivers = recnum;
 		n.start = start;
+		n.domain_num = cur_domain;
 		nodes[nnodes] = n;
 		parent_graph.repaint();
     		changed=true;
@@ -211,7 +212,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 
   int addSender(String lbl, int recnum, int x, int y, int id, int stype,
 								int straffic, int start, int stop) {
-		Node n = new Sender(id);
+		Node n = new Sender(id, cur_domain);
 		n.x = x;
 		n.y = y;
 		n.lbl = lbl;
@@ -227,7 +228,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 
   int addTCPSender(String lbl, int recnum, int id, int stype, int straffic,
 									 int data, int sleep, int start) {
-		Node n = new Sender(id);
+		Node n = new Sender(id, cur_domain);
 		n.x = (int)(Math.random()*50)+425;
 		n.y = (int)(Math.random()*50)+325;
 		n.lbl = lbl;    // why not in constructor
@@ -244,7 +245,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 
   int addTCPSender(String lbl, int recnum, int x, int y, int id, int stype,
 				   int straffic, int data, int sleep, int start) {
-		Node n = new Sender(id);
+		Node n = new Sender(id, cur_domain);
 		n.x = x;
 		n.y = y;
 		n.lbl = lbl;
@@ -254,6 +255,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 		n.data = data;
 		n.sleep = sleep;
 		n.start = start;
+    		n.domain_num=cur_domain;
 		nodes[nnodes] = n;
     		changed=true;
 		return nnodes++;
@@ -262,20 +264,22 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 	
 
   int addReceiver(String lbl, int id) {
-    Node n = new Receiver(id);
+    Node n = new Receiver(id, cur_domain);
     n.x = (int)(Math.random()*50)+425;
     n.y = (int)(Math.random()*50)+325;
     n.lbl = lbl;    // why not in constructor
+    n.domain_num=cur_domain;
     nodes[nnodes] = n;
     changed=true;
     return nnodes++;
   }
 
   int addReceiver(String lbl, int x, int y, int id) {
-    Node n = new Receiver(id);
+    Node n = new Receiver(id, cur_domain);
     n.x = x;
     n.y = y;
     n.lbl = lbl;
+    n.domain_num=cur_domain;
     nodes[nnodes] = n;
     changed=true;
     return nnodes++;
@@ -474,6 +478,13 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
         if (simulate)  {
          	simulation.readTimeUpdate();
 		repaint();
+		if (Integer.parseInt(parent_graph.time.getText()) == how_long)
+		{
+			parent_graph.message.setText("Ready");
+			repaint();
+			simulation.QuitSimulation();
+			break;
+		}
         }
 	else //if (changed)
 	{
@@ -1087,9 +1098,9 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 					int	num_of_recs;
 					int start, stop;
 					TspecInteraction p = new TspecInteraction(g, itemCount,
-																										Tspec_defaults, zero_m,
-																										0, Sender.PARETO,
-																										Sender.EF);
+						Tspec_defaults, zero_m,
+						0, Sender.PARETO,
+						Sender.EF);
 
 					sender_type = p.getParams(m, tmp);
 					sender_traffic = p.getStraffic();
@@ -1170,14 +1181,14 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 				case GraphPanel.ADD_ROUTER:
 					addRouter("Router "+itemCount, x, y,
 						   simulation.AddRouter(IROUTER, this.cur_domain, 2),
-						   2, this.cur_domain, IROUTER);
+						   this.cur_type, this.cur_domain, IROUTER);
 					pick = nodes[findNode("Router "+itemCount)];
 					itemCount++;
 					break;
 				case GraphPanel.ADD_BROUTER:
 					addRouter("Router "+itemCount, x, y,
 						   simulation.AddRouter(BROUTER, this.cur_domain, 2),
-						   2, this.cur_domain, BROUTER);
+						   this.cur_type, this.cur_domain, BROUTER);
 					pick =nodes[findNode("Router "+itemCount)];
 					itemCount++;
 					changed=true;
@@ -1509,6 +1520,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 	}
 void SimulateNSteps(int delay, int step, boolean nogui)
 {
+	how_long = how_long+step;
  	simulation.SimulateNSteps(delay, step, nogui);
         simulate = true;
 }

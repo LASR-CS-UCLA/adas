@@ -22,7 +22,7 @@ class Sender extends Node {
 
   
   Color groupColor = Color.gray;
-  Sender(int id)
+  Sender(int id, int dom)
   {
     fixed = stat;
     externalID = id;
@@ -30,6 +30,7 @@ class Sender extends Node {
     nodeColor = Color.gray;
     selectColor = Color.pink;
     linked = false;
+    domain_num=dom;
   }
 
   public static Color getGroupColor(int cCnt) 
@@ -53,7 +54,7 @@ class Sender extends Node {
 	  g.setColor(groupColor);
 
 	  String str_id = new Integer(externalID).toString();
-	  
+	  String dom_id = new Integer(domain_num).toString();
 	  straffic = new String("");
 
 	  switch(super.sender_traffic) {
@@ -91,7 +92,7 @@ class Sender extends Node {
 	  }
 	
 	  str_id = "S" + str_id;
-		
+	  str_id =str_id+ (","+dom_id);	
 	  int w1 = fm.stringWidth(str_id) + 2;
 	  int w2 = fm.stringWidth(straffic) + 2;
 	  if (w1 > w2)

@@ -12,7 +12,7 @@ entity Ralloc(ename creator, int idnum, int trace_level,int meas_type, ename sta
     FILE *out = NULL;
     char fname[64];
     unsigned short rand_seed[3];
-
+    printf("rreq created");
 
     /*------------------------------------------------------------------------
      * Initialization Phase
@@ -20,13 +20,6 @@ entity Ralloc(ename creator, int idnum, int trace_level,int meas_type, ename sta
     /*
      * Create a file that will contain which message is received.
      */
-    sprintf( fname, "%s/%s.%d", RALLOC_LOG_DIR, RALLOC_LOG, idnum);
-    out = fopen(fname, "w");
-    if ( out == NULL ) 
-	{
-	    printf("Ralloc %d: can't open %s.\n", idnum, fname);
-	    exit(-1);
-	}
     
     alloc_block.out = out;
     alloc_block.trace_level = trace_level;
@@ -51,6 +44,7 @@ entity Ralloc(ename creator, int idnum, int trace_level,int meas_type, ename sta
 	      }
 	} /* while */
 
+    printf("rreq 1");
     while(!ready2) 
 	{
 	    receive(local_entity le1)
@@ -58,13 +52,9 @@ entity Ralloc(ename creator, int idnum, int trace_level,int meas_type, ename sta
 		  switch (le1.proto_id)
 		      {
 		      case IPPROTO_CHANNEL: 
-			  if(trace_level  & INIT_TRACE)
-			      fprintf(out,"\nGOT local_entity %s\n", "channel");
 			  alloc_block.channel_entity = le1.entity_name;
 			  break;
 		      case IPPROTO_DVMRP:
-			  if(trace_level  & INIT_TRACE)
-			      fprintf(out,"\nGOT local_entity %s\n", "channel");
 			  alloc_block.route_entity = le1.entity_name;
 			  break;
 		      default:
@@ -73,13 +63,11 @@ entity Ralloc(ename creator, int idnum, int trace_level,int meas_type, ename sta
 	      } 
 	    or receive(top_over tov) 
 	      {
-		  if(trace_level  & INIT_TRACE)
-		      fprintf(out,"\nGOT top_over 2\n");
-
 		  ready2 = 1;
 	      }
 	} /* while(!ready2) */
 
+    printf("rreq waiting\n");
     receive(BBentity bbent) 
       {
 	  add_bbs(&alloc_block, bbent.domainnum, bbent.BBent);
@@ -106,8 +94,6 @@ entity Ralloc(ename creator, int idnum, int trace_level,int meas_type, ename sta
 	{
 	    receive(packet_from_channel pfc1) 
 	      {
-		  if(process_alloc_packet(&alloc_block, pfc1))
-		      fprintf(out, "%.4f Node: %d error processing packet\n",NOW,pfc1.my_id);
 	      } 
 	    or receive(alloc_timer tx1) 
 	      {
@@ -136,7 +122,6 @@ entity Ralloc(ename creator, int idnum, int trace_level,int meas_type, ename sta
 	      } 
 	    or receive(Terminate term) 
 	      {
-		  fclose(out);
 		  done = 1;
 	      }
 	} /* while */
@@ -356,7 +341,6 @@ void send_resp(Alloc_info *ainfop, short obj_type, ADDRESS sender, ADDRESS local
     resp_msg.size = ipheader.ip_len;
     resp_msg.force = 0;
     resp_msg.next_hop = 0;
-    fprintf(ainfop->out, ".%.4f RESP %d -> %d\n", simclock()/(float)TU_SEC, local_addr, ingress);
     send resp_msg 
       to ainfop->channel_entity;
 
@@ -419,7 +403,6 @@ int process_response(Alloc_info *ainfop, ADDRESS my_id, char msg_pload[MAX_PKT])
     nindex = find_anode(ainfop,my_id);
     if(nindex == -1) 
 	{
-	    fprintf(ainfop->out, "Could not find node %d\n", my_id);
 	    return -1;
 	}
 
@@ -441,11 +424,8 @@ int process_response(Alloc_info *ainfop, ADDRESS my_id, char msg_pload[MAX_PKT])
 		    {
 			if(uqr.response == ACCEPT) 
 			    {
-				fprintf(ainfop->out,"%.4f Nd: %d Dst: %d RespA: %.1f\n",NOW, ainfop->Nodes[nindex].node_id, ur1.nexthop,uqr.rate);
 				ainfop->Nodes[nindex].links[lindex].cur_alloc = uqr.rate;
 			    }	
-			else
-			    fprintf(ainfop->out,"%.4f Nd: %d Dst: %d RespR: %.1f\n",NOW, ainfop->Nodes[nindex].node_id, ur1.nexthop,resp.rate);
 		    }
 	      }
 		
@@ -509,7 +489,6 @@ int process_erequest(Alloc_info *ainfop, ADDRESS my_id, char msg_pload[MAX_PKT])
     nindex = find_anode(ainfop,my_id);
     if(nindex == -1) 
 	{
-	    fprintf(ainfop->out, "Could not find node %d\n", my_id);
 	    return -1;
 	}
 
@@ -520,7 +499,6 @@ int process_erequest(Alloc_info *ainfop, ADDRESS my_id, char msg_pload[MAX_PKT])
      */
 
     memcpy(&ereq, msg_pload, sizeof(ereq_object));
-    fprintf(ainfop->out, "%.4f Nd: %d PH: %d Rnd: %d ER: %.1f Delta: %d\n",NOW, my_id, ereq.src, ainfop->Nodes[nindex].round, ereq.rate, ereq.first);
 
     update_erequests(ainfop, nindex, ereq.rate, ereq.src, ereq.alloc_period);
     
@@ -551,8 +529,6 @@ int process_erequest(Alloc_info *ainfop, ADDRESS my_id, char msg_pload[MAX_PKT])
 					  req_pkt = make_rreq(ainfop->Nodes[nindex].node_id, iresp.egrper[i].egress,ainfop->Nodes[nindex].node_id,	new_per*ereq.rate, DELTA,-1,ainfop->Nodes[nindex].alloc_period);
 					  send req_pkt 
 					    to ainfop->channel_entity;
-					  fprintf(ainfop->out, "%.4f DRREQ %d -> %d \n",NOW, ainfop->Nodes[nindex].node_id,iresp.egrper[i].egress);
-					  fprintf(ainfop->out,"%.4f Nd: %d Egr: %d Rnd: %d ER: %.1f IR: %.1f P: %.3f SP: %.3f\n",NOW, ainfop->Nodes[nindex].node_id,iresp.egrper[i].egress,ainfop->Nodes[nindex].round,ereq.rate, new_per*ereq.rate,iresp.egrper[i].percent, new_per);
 				      }
 			      } /* for, number of replies */
 		      } 
@@ -568,8 +544,6 @@ int process_erequest(Alloc_info *ainfop, ADDRESS my_id, char msg_pload[MAX_PKT])
 				  req_pkt = make_rreq(ainfop->Nodes[nindex].node_id,ainfop->Nodes[nindex].egrinfo[i].egr_addr,ainfop->Nodes[nindex].node_id,new_per*ereq.rate, DELTA,-1,ainfop->Nodes[nindex].alloc_period);
 				  send req_pkt 
 				    to ainfop->channel_entity;
-				  fprintf(ainfop->out, "%.4f DRREQ %d -> %d \n",NOW, ainfop->Nodes[nindex].node_id,ainfop->Nodes[nindex].egrinfo[i].egr_addr);
-				  fprintf(ainfop->out,"%.4f Nd: %d Egr: %d Rnd: %d R: %.1f P: %.3f SP: %.3f\n",	NOW, ainfop->Nodes[nindex].node_id,ainfop->Nodes[nindex].egrinfo[i].egr_addr,ainfop->Nodes[nindex].round,new_per*ereq.rate, 0, new_per);
 			      } /* for, number of border routers */
 		      } /* else */
 	      } /* receive */
@@ -596,7 +570,6 @@ int process_request(Alloc_info *ainfop, ADDRESS my_id,char msg_pload[MAX_PKT], i
     nindex = find_anode(ainfop,my_id);
     if(nindex == -1) 
 	{
-	    fprintf(ainfop->out, "Could not find node %d\n", my_id);
 	    return -1;
 	}
 
@@ -616,7 +589,6 @@ int process_request(Alloc_info *ainfop, ADDRESS my_id,char msg_pload[MAX_PKT], i
 	      {
 		  /* Update allocations */
 		  update_allocations(ainfop, nindex, req, ur1.nexthop);
-		  fprintf(ainfop->out,"%.4f Nd: %d PH: %d Egr: %d NH: %d Rnd: %d RR: %.1f\n",NOW, my_id, req.phop, req.dest, ur1.nexthop,ainfop->Nodes[nindex].round, req.rate);
 		  
 		  if(req.type == DELTA) 
 		      {
@@ -629,7 +601,6 @@ int process_request(Alloc_info *ainfop, ADDRESS my_id,char msg_pload[MAX_PKT], i
 					  send_resp(ainfop, E2ERESP, my_id, my_id,req.ingress, req.dest,REJECT, req.request_id, req.rate);
 					  return 0;
 				      }
-				  fprintf(ainfop->out,	"%.4f Nd: %d PH: %d Egr: %d NH: %d Rnd: %d DRR: %.1f\n",NOW, my_id, req.phop, req.dest, ur1.nexthop,ainfop->Nodes[nindex].round, req.rate);
 			      }
 		      } /* DELTA request */
 	      } /* receive */
@@ -712,8 +683,6 @@ int process_request(Alloc_info *ainfop, ADDRESS my_id,char msg_pload[MAX_PKT], i
 					      DELTA_OUTPUT_INC, self,ainfop->Nodes[nindex].node_id,ainfop->Nodes[nindex].domainnum,ainfop->Nodes[nindex].links[lindex].dest,ainfop->Nodes[nindex].links[lindex].ndomain_id,delta
 						} to ainfop->bb_entity[ainfop->Nodes[nindex].domainnum];
 						
-					  fprintf(ainfop->out, "%.4f Nd: %d NH: %d Forwarding req %.1f\n",NOW, ainfop->Nodes[nindex].node_id,ainfop->Nodes[nindex].links[lindex].dest, delta);	
-					  fprintf(ainfop->out, "%.4f D_ERREQ %d -> %d r: %.1f\n",NOW,ainfop->Nodes[nindex].node_id,ainfop->Nodes[nindex].links[lindex].dest,delta);
 				      }
 			      } /* for */
 		      } /* receive */
@@ -722,7 +691,6 @@ int process_request(Alloc_info *ainfop, ADDRESS my_id,char msg_pload[MAX_PKT], i
 		{
 		    /* forward the message downstream */
 		    pkt = make_rreq(ainfop->Nodes[nindex].node_id, req.dest, req.ingress, req.rate, req.type,req.request_id, req.alloc_period);
-		    fprintf(ainfop->out, "%.4f RREQ %d -> %d\n", NOW,ainfop->Nodes[nindex].node_id, req.dest);
 		    send pkt 
 		      to ainfop->channel_entity;
 		}
@@ -779,7 +747,6 @@ int update_erequests(Alloc_info *ainfop, int nindex, float rate, ADDRESS src, in
 			found = 1;
 			if(old_headp->req_num >= 1 && old_headp->req_num == ainfop->Nodes[nindex].alloc_period/alloc_period) 
 			    {
-				fprintf(ainfop->out, "%.4f Nd: %d PH: %d Rnd: %d Dbl: %.1f\n", NOW, ainfop->Nodes[nindex].node_id, src, ainfop->Nodes[nindex].round, rate);
 			    } 
 			else 
 			    {
@@ -1078,8 +1045,6 @@ void process_timer(Alloc_info *ainfop, message alloc_timer tim)
 				  ainfop->Nodes[nindex].egrinfo[egrindex].req_id++;
 				  send req 
 				    to ainfop->channel_entity;
-				  fprintf(ainfop->out, "%.4f RREQ %d -> %d \n", NOW, ainfop->Nodes[nindex].node_id, iresp.egrper[i].egress);
-				  fprintf(ainfop->out,"%.4f Nd: %d Egr: %d Rnd: %d TR: %.1f P: %.3f SP: %.3f\n",NOW, ainfop->Nodes[nindex].node_id,iresp.egrper[i].egress,ainfop->Nodes[nindex].round,new_total_ereq, iresp.egrper[i].percent, new_per);
 				  
 				  /* Give a copy of the outgoing RREQ message to the local node for
 				   * processing
@@ -1120,7 +1085,6 @@ void process_timer(Alloc_info *ainfop, message alloc_timer tim)
 				}	
 			}
 
-		    fprintf(ainfop->out,"%.4f Nd: %d Dst: %d Rnd: %d A: %.1f C: %.1f FPR: %.1f TR: %.1f\n",NOW, ainfop->Nodes[nindex].node_id,ainfop->Nodes[nindex].links[lindex].dest,ainfop->Nodes[nindex].round,ainfop->Nodes[nindex].links[lindex].cur_alloc,ainfop->Nodes[nindex].links[lindex].scushion + 2*ainfop->Nodes[nindex].links[lindex].dcushion,ainfop->Nodes[nindex].links[lindex].fp_rate,ainfop->Nodes[nindex].links[lindex].total_req);
 		    /* Signal the forwarding path */
 		    send update_queue {
 			self, ainfop->Nodes[nindex].node_id, ainfop->Nodes[nindex].links[lindex].dest, TB_SET,0, (long) ainfop->Nodes[nindex].links[lindex]. cur_alloc, ROUTER_NODE
@@ -1136,7 +1100,6 @@ void process_timer(Alloc_info *ainfop, message alloc_timer tim)
 					  if(reqp->oifindex == lindex) 
 					      {
 						  send_resp(ainfop, HBHRESP,ainfop->Nodes[nindex].node_id,ainfop->Nodes[nindex].node_id,reqp->phop,-1,REJECT, reqp->request_id, reqp->rate);
-						  fprintf(ainfop->out,"%.4f Nd: %d Dst: %d Rnd: %d REJ: %.1f\n",NOW, ainfop->Nodes[nindex].node_id,ainfop->Nodes[nindex].links[lindex].dest,ainfop->Nodes[nindex].round,ainfop->Nodes[nindex].links[lindex].cur_alloc);
 					      }
 					  reqp = reqp->next;
 				      } /* while */
@@ -1239,7 +1202,6 @@ int process_error(Alloc_info *ainfop, message alloc_overrun aov)
     if(lindex == -1)
 	return -1;
     
-    fprintf(ainfop->out, "%.4f Nd: %d Dst: %d OR\n", NOW,aov.node_id, aov.destination);
 
     return 0;
 }
@@ -1371,9 +1333,6 @@ void process_external_event(int type, Alloc_info *allocp,int dir,ADDRESS source,
 						  req_pkt = make_rreq(allocp->Nodes[nindex].node_id, iresp.egrper[i].egress, allocp->Nodes[nindex].node_id, new_per*new_rate, DELTA,req_index,allocp->Nodes[nindex].alloc_period);	
 						  send req_pkt 
 						    to allocp->channel_entity;
-						  fprintf(allocp->out, "%.4f DRREQ %d -> %d \n", NOW, allocp->Nodes[nindex].node_id,iresp.egrper[i].egress);
-
-						  fprintf(allocp->out,"%.4f Nd: %d Egr: %d Rnd: %d ER: %.1f IR: %.1f P: %.3f SP: %.3f\n",NOW, allocp->Nodes[nindex].node_id,iresp.egrper[i].egress,allocp->Nodes[nindex].round,new_rate, new_per*new_rate,iresp.egrper[i].percent, new_per);
 						  outrep = allocp->Nodes[nindex].ainfo[req_index].outstanding_replies;
 						  allocp->Nodes[nindex].ainfo[req_index].destination[outrep] = iresp.egrper[i].egress; 
 						  allocp->Nodes[nindex].ainfo[req_index].outstanding_replies++;
@@ -1392,8 +1351,6 @@ void process_external_event(int type, Alloc_info *allocp,int dir,ADDRESS source,
 					  req_pkt = make_rreq(allocp->Nodes[nindex].node_id,allocp->Nodes[nindex].egrinfo[i].egr_addr,allocp->Nodes[nindex].node_id,new_per*new_rate, DELTA,req_index,allocp->Nodes[nindex].alloc_period);
 					  send req_pkt 
 					    to allocp->channel_entity;
-					  fprintf(allocp->out, "%.4f DRREQ %d -> %d \n",NOW, allocp->Nodes[nindex].node_id,allocp->Nodes[nindex].egrinfo[i].egr_addr);
-					  fprintf(allocp->out,"%.4f Nd: %d Egr: %d Rnd: %d TR: %.1f P: %.3f SP: %.3f\n",NOW, allocp->Nodes[nindex].node_id,allocp->Nodes[nindex].egrinfo[i].egr_addr,allocp->Nodes[nindex].round,new_rate, 0, new_per);
 					  outrep = allocp->Nodes[nindex].ainfo[req_index].outstanding_replies;
 					  allocp->Nodes[nindex].ainfo[req_index].destination[outrep] = iresp.egrper[i].egress; 
 					  allocp->Nodes[nindex].ainfo[req_index].outstanding_replies++;	
@@ -1424,8 +1381,6 @@ void process_external_event(int type, Alloc_info *allocp,int dir,ADDRESS source,
 				  fprintf(stderr, "AAAAAAAAAAAAAAAARRRRRRRRRRGGGGGGGGGGGHHHHHHHH!\n");
 				  return;
 			      }	
-			  else	
-			      fprintf(allocp->out, "%.4f Nd: %d NH: %d Rnd: %d BR: %.1f\n",NOW, allocp->Nodes[nindex].node_id,allocp->Nodes[nindex].links[lid].dest,allocp->Nodes[nindex].round,uqr.rate);
 				
 			  if(dir == OUTPUT_INC)
 			      allocp->Nodes[nindex].ingrinfo[eindex].max_ef_rate = new_rate;
@@ -1556,7 +1511,6 @@ void process_external_event(int type, Alloc_info *allocp,int dir,ADDRESS source,
 				} to allocp->bb_entity[allocp->Nodes[nindex]. domainnum];
 			  new_alloc = allocp->Nodes[nindex].ingrinfo[eindex].max_ef_rate;
 			  allocp->Nodes[nindex].ingrinfo[eindex].hinterval = HINT;
-			  fprintf(allocp->out, "%.4f (+) ERREQ %d -> %d r: %.1f\n",NOW,	allocp->Nodes[nindex].node_id,allocp->Nodes[nindex].links[lindex].dest,next_req + req_cushion+tcushion);
 			  
 		      } 
 		  else if((LOW_WATERMARK*(next_req+req_cushion+tcushion) < allocp->Nodes[nindex].ingrinfo[eindex].max_ef_rate) && !allocp->Nodes[nindex].ingrinfo[eindex].hinterval)
@@ -1569,7 +1523,6 @@ void process_external_event(int type, Alloc_info *allocp,int dir,ADDRESS source,
 			  send shaper_param{
 			      OUTPUT_DEC, self, allocp->Nodes[nindex].node_id,allocp->Nodes[nindex].domainnum,allocp->Nodes[nindex].links[lindex].dest,allocp->Nodes[nindex].links[lindex].ndomain_id,allocp->Nodes[nindex].ingrinfo[eindex].max_ef_rate
 				} to allocp->bb_entity[allocp->Nodes[nindex].domainnum];
-			  fprintf(allocp->out, "%.4f (-) ERREQ %d -> %d r: %.1f\n", NOW, allocp->Nodes[nindex].node_id,	allocp->Nodes[nindex].links[lindex].dest, allocp->Nodes[nindex].ingrinfo[eindex].max_ef_rate);
 			  
 			  receive (shaper_response srep) 
 			    {
@@ -1603,7 +1556,6 @@ void process_external_event(int type, Alloc_info *allocp,int dir,ADDRESS source,
 			  ereq_pkt = make_erreq(allocp->Nodes[nindex].node_id, allocp->Nodes[nindex].ingrinfo[eindex].iaddr,allocp->Nodes[nindex].ingrinfo[eindex].max_ef_rate,allocp->Nodes[nindex].domainnum, 0, allocp->Nodes[nindex].alloc_period);
 			  send ereq_pkt 
 			    to allocp->channel_entity;
-			  fprintf(allocp->out, "%.4f (-s) ERREQ %d -> %d r: %.1f\n",NOW,allocp->Nodes[nindex].node_id,allocp->Nodes[nindex].ingrinfo[eindex].iaddr,allocp->Nodes[nindex].ingrinfo[eindex].max_ef_rate);
 			  new_alloc = allocp->Nodes[nindex].ingrinfo[eindex].max_ef_rate;
 			}	
 		  else 	
@@ -1612,11 +1564,9 @@ void process_external_event(int type, Alloc_info *allocp,int dir,ADDRESS source,
 			  ereq_pkt = make_erreq(allocp->Nodes[nindex].node_id,allocp->Nodes[nindex].ingrinfo[i].iaddr,allocp->Nodes[nindex].ingrinfo[i].max_ef_rate,allocp->Nodes[nindex].domainnum, 0, allocp->Nodes[nindex].alloc_period);
 			  send ereq_pkt 
 			    to allocp->channel_entity;
-			  fprintf(allocp->out, "%.4f (s) ERREQ %d -> %d r: %.1f\n",NOW,allocp->Nodes[nindex].node_id,allocp->Nodes[nindex].ingrinfo[eindex].iaddr,	allocp->Nodes[nindex].ingrinfo[eindex].max_ef_rate);
 			  new_alloc = allocp->Nodes[nindex].ingrinfo[eindex].max_ef_rate;
 		      }
 		  
-		  fprintf(allocp->out,"%.4f Nd: %d Dst: %d Rnd: %d BL: %.1f BA: %.1f RC: %.1f TC: %.1f FPR: %.1f TR: %.1f\n",NOW, allocp->Nodes[nindex].node_id,allocp->Nodes[nindex].links[lindex].dest,allocp->Nodes[nindex].round,new_alloc,next_req + req_cushion+tcushion,req_cushion, tcushion, fp_rate, next_req);	
 	      } /* for */
       } /* receive */
     send shaper_timer{
@@ -1667,13 +1617,11 @@ void process_async_result(Alloc_info *ainfop, ADDRESS local_node,ADDRESS egress,
 					    {
 						if(uqr.response == ACCEPT) 
 						    {
-							fprintf(ainfop->out,"%.4f Nd: %d Dst: %d EA: %.1f\n",NOW, local_node, ur1.nexthop,	uqr.rate);
 							lindex = find_iface(ainfop, cur_node,ur1.nexthop);
 							ainfop->Nodes[cur_node].links[lindex].cur_alloc = uqr.rate;
 						    }	
 						else 
 						    {
-							fprintf(ainfop->out,"%.4f Nd: %d Dst: %d REJ I: %.1f\n",NOW, local_node, ur1.nexthop,ainfop->Nodes[cur_node].ainfo[req_id].async_rate);
 							/* Send negative answer to BB */
 							if(!ainfop->Nodes[cur_node].ainfo[req_id].rejected) 
 							    {
@@ -1763,7 +1711,6 @@ void update_alloc_period(Alloc_info *ainfop, int nindex, float new_total_ereq)
 		    ainfop->Nodes[nindex].nstable_periods = 0;
 		}
 	}
-    fprintf(ainfop->out, "%.4f Nd: %d Aperiod: %d\n", NOW, ainfop->Nodes[nindex].node_id, ainfop->Nodes[nindex].alloc_period);
     
 } /* update_alloc_period() */
 

@@ -37,18 +37,7 @@ FILE* chantrace, int filter_policy, int from_table_policy) stacksize(1000000)
     ip_info.trace_level = trace_level;
 			 
     /* Open trace file */
-    strcpy(ip_info.fname, CHANNEL_LOG_DIR);
     sprintf(ip_info.node_id, ".%d", idnum);
-    strcat(ip_info.fname, CHANNEL_LOG_NAME);
-    strcat(ip_info.fname, ip_info.node_id);
-    ip_info.out = fopen(ip_info.fname, "w");
-	
-    if ( ip_info.out == NULL ) 
-	{
-	    printf("CHANNEL %d: can't open %s.\n", idnum, ip_info.fname);
-	    printf("Error returned %s\n",strerror(errno));
-	    exit(-1);
-	}
 
     /* Initialize IP layer data structs */
 
@@ -92,11 +81,13 @@ FILE* chantrace, int filter_policy, int from_table_policy) stacksize(1000000)
 		  if (ptc1.force == 1)
 		      {
 			  /* this packet is forced to be sent to a neighbor */
-			  forward_packet(&ip_info, my_id, ptc1.next_hop,lasthop,ptc1.ip_header, payload, ptc1.size, stat, creator, chantrace);
+			  forward_packet(&ip_info, my_id, ptc1.next_hop,lasthop,ptc1.ip_header, 
+				payload, ptc1.size, stat, creator, chantrace, filter_policy, from_table_policy);
 		      }
 		  else
 		      {  
-			  process_packet(&ip_info, my_id, ptc1.my_id, ptc1.ip_header, payload,ptc1.size,stat, creator, chantrace); 
+			  process_packet(&ip_info, my_id, ptc1.my_id, ptc1.ip_header, payload,ptc1.size,stat, 
+				creator, chantrace, filter_policy, from_table_policy); 
 		      }
 	      } 
 	    or receive (tx_timer t1) 
@@ -145,7 +136,8 @@ FILE* chantrace, int filter_policy, int from_table_policy) stacksize(1000000)
 			  numPacketsQueued--;
 		      }
 		  bcopy(pkt.payload, payload, pkt.size);
-		  process_packet(&ip_info, my_id, pkt.sender_id, pkt.ip_header, payload, pkt.size,stat, creator, chantrace);
+		  process_packet(&ip_info, my_id, pkt.sender_id, pkt.ip_header, payload, pkt.size,stat, creator, 
+			chantrace, filter_policy, from_table_policy);
 	      } /* receive, channel_packet */
 	    or receive (Terminate tt) 
 	      {
@@ -182,7 +174,7 @@ FILE* chantrace, int filter_policy, int from_table_policy) stacksize(1000000)
  */
 
 void process_packet(iplayer_info *ip_infop, ADDRESS my_id, ADDRESS lasthop, struct ip iphdr, char *payload, int size, ename stat, ename creator, FILE*
-chantrace) 
+chantrace, int filter_policy, int from_table_policy) 
 {
     int flag;
     if (iphdr.ip_src==my_id)
@@ -210,7 +202,8 @@ chantrace)
 
 	    /* forward unicast packet */
 		
-	    forward_packet(ip_infop, my_id, iphdr.ip_dst, lasthop, iphdr, payload,size, stat, creator, chantrace); 
+	    forward_packet(ip_infop, my_id, iphdr.ip_dst, lasthop, iphdr, payload,size, stat, 
+		creator, chantrace, filter_policy, from_table_policy); 
 	} 
     else 
 	{
@@ -250,7 +243,8 @@ chantrace)
 		    return;
 		}
  
-	    forward_packet(ip_infop, my_id,iphdr.ip_dst, lasthop, iphdr,payload,size, stat, creator, chantrace);
+	    forward_packet(ip_infop, my_id,iphdr.ip_dst, lasthop, iphdr,payload,size, stat, creator, 
+		chantrace, filter_policy, from_table_policy);
 	}
 } /* process_packet() */
 
@@ -300,7 +294,7 @@ void submit_packet(iplayer_info *ip_infop, ADDRESS my_id, ADDRESS lasthop, struc
 	    memcpy((char *)&inner_ip, payload, sizeof(struct ip));
 	    inner_size = size - sizeof(struct ip);
 	    memcpy(in_payload, (payload+sizeof(struct ip)), inner_size);
-	    process_packet(ip_infop, my_id, lasthop, inner_ip,in_payload, inner_size, chantrace);
+	    process_packet(ip_infop, my_id, lasthop, inner_ip,in_payload, inner_size, chantrace, filter_policy, from_table_policy);
 	    return;
 	    break;
 #endif /* TUNNEL */
@@ -352,7 +346,7 @@ void submit_packet(iplayer_info *ip_infop, ADDRESS my_id, ADDRESS lasthop, struc
  */
 
 void forward_packet(iplayer_info *ip_infop,  ADDRESS my_id, ADDRESS destination, ADDRESS lasthop, struct ip iphdr, char *payload, int size, ename stat, ename 
-creator, FILE* chantrace)
+creator, FILE* chantrace, int filter_policy, int from_table_policy)
 {
     ADDRESS nexthop;
     ADDRESS erouter;
@@ -489,7 +483,6 @@ creator, FILE* chantrace)
         }    
 	
   }
-
     send unicast_domain_query{
         my_id, iphdr.ip_src, self  
     } to stat;
@@ -498,7 +491,9 @@ creator, FILE* chantrace)
         same_domain=udr.if_same_domain;
         if(udr.if_same_domain==1){
           cur_domain = udr.domain_id;
-         
+        
+	if (from_table_policy==1)
+	{ 
         send incoming_route_query{
                 my_id, iphdr.ip_src,  self
           } to ip_infop->RIPlayer[cur_domain];
@@ -508,14 +503,53 @@ creator, FILE* chantrace)
           //dist2=ur2.cost;
           next2=ur2.nexthop;   
         }
+	}
+	else
+	{
+        send unicast_route_query{
+                my_id, iphdr.ip_src,  self
+          } to ip_infop->RIPlayer[cur_domain];
+  	receive (unicast_route ur2)
+        {
+          out_if2=ur2.nexthop;
+          dist2=ur2.cost;
+          next2=ur2.nexthop;   
+        }
+	}
        }
        else{
 	 index = find_node(ip_infop, my_id);
          if (ip_infop->nodes[index].ntype==ROUTER_BORDER)
+	 {
+	 if (from_table_policy == 1)
+	{
          send incoming_route_query{
               my_id, iphdr.ip_src, self
          } to ip_infop->BGPlayer;
+         receive(incoming_route ur2)
+         {
+          out_if2 = ur2.nexthop;    
+          //dist2 = ur2.cost;
+          next2 = ur2.nexthop;
+         }
+	}
 	else
+	{
+         send unicast_route_query{
+              my_id, iphdr.ip_src, self
+         } to ip_infop->BGPlayer;
+         receive(unicast_route ur2)
+         {
+          out_if2 = ur2.nexthop;    
+          //dist2 = ur2.cost;
+          next2 = ur2.nexthop;
+         }
+	}
+	}
+	else
+	{
+	 if (from_table_policy == 1)
+	{
          send incoming_route_query{
               my_id, iphdr.ip_src, self
          } to ip_infop->RIPlayer[ip_infop->nodes[index].domain_id];
@@ -526,14 +560,28 @@ creator, FILE* chantrace)
           //dist2 = ur2.cost;
           next2 = ur2.nexthop;
          }
+	}
+	else
+	{
+         send unicast_route_query{
+              my_id, iphdr.ip_src, self
+         } to ip_infop->RIPlayer[ip_infop->nodes[index].domain_id];
+
+         receive(unicast_route ur2)
+         {
+          out_if2 = ur2.nexthop;    
+          dist2 = ur2.cost;
+          next2 = ur2.nexthop;
+         }
+	}
+	}
         }
     }
 
-    if (out_if1!=out_if2 && my_id!=iphdr.ip_src && is_filter==1 && next1>=0 && same_domain==1)
+   if (out_if1!=out_if2 && my_id!=iphdr.ip_src && filter_policy ==1 && next1>=0 && next2>=0)
 	{ 
 	    fprintf(chantrace, "TIME %d: Node %d is dropping spam packet with number %d\n", (int)(simclock()/(float)TU_SEC),my_id, iphdr.seqnum); 
-	    fprintf(chantrace, "\t packet sent from %d destined for %d lasthop %d\n",iphdr.ip_src,iphdr.ip_dst,lasthop);
-	    fprintf(chantrace, "\t should be distance to source %d using nexthop %d\n",dist2, next2);
+	    fprintf(chantrace, "\t packet sent from %d destined for %d lasthop %d should be %d\n",iphdr.ip_src,iphdr.ip_dst,lasthop, next2);
 	    numPacketsSpam++;
 	    send report_spam{
 		2, my_id
@@ -2099,7 +2147,6 @@ void initialize_ip_layer(iplayer_info *ip_infop)
 		      }	   
 	      }
       }
-        
     send ready {} to ip_infop->creator;
     
     receive (start_sim ssmsg);

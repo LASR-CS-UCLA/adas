@@ -332,7 +332,7 @@ JNIEXPORT jint JNICALL Java_ParsecSimulation_NativeSimulateNSteps (JNIEnv *env, 
     if (first_time) 
 	{
 	    s = SendRequest(&req, gPort);
-	    printf("Sending Request for STEPS\n");
+	    printf("Sending Request for STEPS %d\n",req.cost);
 	    first_time = 0;
 	    incomingSocket = s;
 	    return 1;

@@ -45,20 +45,9 @@ entity DVMRP(ename creator, int idnum, int trace_level)
     char node_id[10];
     char user_id[20];
     
-    strcpy(fname, DVMRP_LOG_DIR);
-    sprintf(node_id, ".%u", idnum);
-    strcat(fname, DVMRP_LOG_NAME);
-    strcat(fname, node_id);
-    out = fopen(fname, "w");
     /* zero out routing tables */
     for(i=0;i<MAX_NODE_PER_ENTITY;i++)
 	nodes[i].rtable=0;
-
-    if ( out == NULL ) 
-	{
-	    printf("DVMRP %d: can't open %s.\n", idnum, fname);
-	    exit(-1);
-	}
 
     /* receive node assignment from driver */
 
@@ -138,8 +127,6 @@ entity DVMRP(ename creator, int idnum, int trace_level)
 
     send ready{} to creator;
     
-    fflush(out);
-
     receive (start_sim ss);
 		
     while (1)
@@ -248,8 +235,6 @@ entity DVMRP(ename creator, int idnum, int trace_level)
 	      }
 	    or receive (Terminate tt)
 	      {
-		  fflush(out);
-		  fclose(out);
 		  break;
 	      }
 	} /* while */
@@ -1284,7 +1269,6 @@ AcceptRRequest_HA (FILE *out, message ReRouteMsg rr_msg,NODE_ENTRY *nentry, enam
 	    ipheader.ip_hl = sizeof(struct ip)/4;
 	    ipheader.ip_len = purge_packet.size + sizeof(struct ip);
 
-	    fflush(out);
 	    memcpy(purge_packet.payload, &mt, sizeof(MessageType));
 	    memcpy((char *)&(purge_packet.payload[sizeof(MessageType)]),(char *)&(nrr_msg.ha),purge_packet.size - sizeof(MessageType));
 	    memcpy(&(purge_packet.ip_header), (char *)&ipheader, sizeof(struct ip));

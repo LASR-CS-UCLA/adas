@@ -76,7 +76,7 @@ void send_reroute(net_addr home_agent, net_addr foreign_agent, net_addr myaddr, 
     memcpy(&reroute_packet.ip_header, &ipheader, sizeof(struct ip));
 
     reroute_packet.my_id = myaddr;
-  
+
     send reroute_packet to channel; /* ReRoute Packet for myself */
 
     ipheader.ip_dst = foreign_agent;
@@ -170,10 +170,7 @@ entity RSVP_Receiver(ename driver, net_addr myaddr, sockaddr_in dest, int receiv
 
     /* Open log file */
 
-    strcpy(fname, REC_LOG_DIR);
     sprintf(node_id, ".%d", myaddr);
-    strcat(fname, REC_LOG_NAME);
-    strcat(fname, node_id);
 
     seed[0] = seed[1] = seed[2] = (unsigned short) myaddr;
     /* Receive messages for channel and dvmrp entity */

@@ -25,16 +25,7 @@ entity BBd(ename driver, ADDRESS id, int domain, int num_of_ifaces, ADDRESS ifac
 
     /* Open log file */
    
-    strcpy(fname, BB_LOG_DIR);
     sprintf(node_id, ".%d", id);
-    strcat(fname, BB_LOG_NAME);
-    strcat(fname, node_id);
-    out = fopen(fname, "w");
-    if ( out == NULL ) 
-	{
-	    fprintf(out, "BB %d: can't open %s.\n", id, fname);
-	    exit(-1);
-	}
 
     /* receive BB topology */
 
@@ -55,7 +46,6 @@ entity BBd(ename driver, ADDRESS id, int domain, int num_of_ifaces, ADDRESS ifac
 		  top_over_tag = 1;
 	      }
 	} /* while(!top_over_tag) */
-
     send ready{} to driver;
 
     receive (start_sim sm);
@@ -730,7 +720,6 @@ entity BBd(ename driver, ADDRESS id, int domain, int num_of_ifaces, ADDRESS ifac
 	      } 
 	    or receive (Terminate tt) 
 	      {
-		  fclose(out);
 		  break;
 	      }
 	} /* forever */

@@ -893,7 +893,6 @@ void start_simulation(int initial_seed, int trace_level, int filter_policy, int 
 
   /* wait for the created entities to get ready for simulation */
   NumModule = 4;
-  
   for( i=0; i< NumPartition * NumModule + n_nodes-rout+n_domains; i++ ) 
       {
 	  receive(ready r1);

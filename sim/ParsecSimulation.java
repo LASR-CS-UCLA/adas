@@ -25,8 +25,7 @@ class ParsecSimulation {
 		panel = p;
 		graph = g;
 		if(debugArgs.length == 3)
-			batch = true;
-		
+			batch=true;
 		//simData = new SimulationData(MAXHOSTS, NUM_GROUPS);
 		NativeInitialize(serverPort, debugArgs);
   }
@@ -183,10 +182,11 @@ class ParsecSimulation {
 		int to = panel.findNodeWithID( tonode );
 		int mode = 0;
 		int x;
-		
-		graph.time.setText(""+time_now);
-
+		if (batch == false)
+			graph.time.setText(""+time_now);
+		System.out.println("Batch "+batch);
 		if (message_type == GraphPanel.TIME) {
+			
 			if(batch == false) {
 				graph.time.setText(""+time_now);
 				// System.out.println("Time now is:" + time_now);
