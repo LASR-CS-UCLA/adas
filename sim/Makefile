@@ -47,7 +47,7 @@ HDRS = ./include/API.h ./include/ip.h  \
        ./include/dvmrp.h  ./include/tcpip.h \
        ./include/in_pcb.h  ./include/time.h \
        ./include/tcp_app.h ./include/rreq.h \
-       ./rip/bellmanford.h ./include/stat.h ./include/simclock.h\
+       ./rip/bellmanford.h ./include/stat.h \
        ./bgp/bgp.h
 
 RSVPOBJS =         sender.o stat.o receiver.o rreq.o 
@@ -60,7 +60,7 @@ DOBJS = channel.o initialize.o dvmrp.o gui-driver.o path.o bb.o
 
 COBJS = NetworkUtil.o distrib.o ParsecSimulation.o
 
-RIPOBJS = ./rip/bellmanford.o ./simclock.o
+RIPOBJS = ./rip/bellmanford.o 
 
 BGPOBJS = ./bgp/bgp.o
 
@@ -236,7 +236,6 @@ initialize.o: ./include/driver.h /usr/include/math.h
 initialize.o: /usr/include/bits/huge_val.h /usr/include/bits/mathdef.h
 initialize.o: /usr/include/bits/mathcalls.h
 initialize.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/float.h
-initialize.o: ./include/simclock.h
 dvmrp.o: /usr/include/stdlib.h /usr/include/features.h
 dvmrp.o: /usr/include/sys/cdefs.h /usr/include/gnu/stubs.h
 dvmrp.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/stddef.h
@@ -274,9 +273,9 @@ gui-driver.o: /usr/include/alloca.h ./include/messages.h ./include/driver.h
 gui-driver.o: /usr/include/math.h /usr/include/bits/huge_val.h
 gui-driver.o: /usr/include/bits/mathdef.h /usr/include/bits/mathcalls.h
 gui-driver.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/float.h
-gui-driver.o: ./include/simclock.h rip/bellmanford.h rip/ripvars.h
-gui-driver.o: ./include/Util.h /usr/include/assert.h ./include/stat.h
-gui-driver.o: bgp/bgp.h include/dvmrp.h include/API.h
+gui-driver.o: rip/bellmanford.h rip/ripvars.h ./include/Util.h
+gui-driver.o: /usr/include/assert.h ./include/stat.h bgp/bgp.h
+gui-driver.o: include/dvmrp.h include/API.h
 path.o: ./include/path.h /usr/include/string.h /usr/include/features.h
 path.o: /usr/include/sys/cdefs.h /usr/include/gnu/stubs.h
 path.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/stddef.h
@@ -299,13 +298,13 @@ bb.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/stddef.h
 bb.o: ./include/driver.h /usr/include/math.h /usr/include/bits/huge_val.h
 bb.o: /usr/include/bits/mathdef.h /usr/include/bits/mathcalls.h
 bb.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/float.h
-bb.o: ./include/debug.h ./include/simclock.h ./include/API.h
-bb.o: /usr/include/sys/types.h /usr/include/bits/types.h ./include/time.h
-bb.o: /usr/include/endian.h /usr/include/bits/endian.h
-bb.o: /usr/include/sys/select.h /usr/include/bits/select.h
-bb.o: /usr/include/bits/sigset.h /usr/include/sys/sysmacros.h ./include/ip.h
-bb.o: ./include/Common.h ./include/rreq.h /usr/include/stdlib.h
-bb.o: /usr/include/alloca.h ./include/messages.h /usr/include/stdio.h
+bb.o: ./include/debug.h ./include/API.h /usr/include/sys/types.h
+bb.o: /usr/include/bits/types.h ./include/time.h /usr/include/endian.h
+bb.o: /usr/include/bits/endian.h /usr/include/sys/select.h
+bb.o: /usr/include/bits/select.h /usr/include/bits/sigset.h
+bb.o: /usr/include/sys/sysmacros.h ./include/ip.h ./include/Common.h
+bb.o: ./include/rreq.h /usr/include/stdlib.h /usr/include/alloca.h
+bb.o: ./include/messages.h /usr/include/stdio.h
 bb.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/stdarg.h
 bb.o: /usr/include/libio.h /usr/include/_G_config.h
 bb.o: /usr/include/bits/stdio_lim.h /usr/include/unistd.h
@@ -554,16 +553,6 @@ ParsecSimulation.o: ./include/Common.h ./include/Util.h /usr/include/assert.h
 ./rip/bellmanford.o: /usr/include/bits/local_lim.h
 ./rip/bellmanford.o: /usr/include/linux/limits.h
 ./rip/bellmanford.o: /usr/include/bits/posix2_lim.h
-./simclock.o: /usr/include/stdlib.h /usr/include/features.h
-./simclock.o: /usr/include/sys/cdefs.h /usr/include/gnu/stubs.h
-./simclock.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/stddef.h
-./simclock.o: /usr/include/sys/types.h /usr/include/bits/types.h
-./simclock.o: ./include/time.h /usr/include/endian.h
-./simclock.o: /usr/include/bits/endian.h /usr/include/sys/select.h
-./simclock.o: /usr/include/bits/select.h /usr/include/bits/sigset.h
-./simclock.o: /usr/include/sys/sysmacros.h /usr/include/alloca.h
-./simclock.o: ./include/simclock.h rip/ripvars.h ./include/API.h
-./simclock.o: ./include/ip.h ./include/Common.h
 ./bgp/bgp.o: /usr/include/stdlib.h /usr/include/features.h
 ./bgp/bgp.o: /usr/include/sys/cdefs.h /usr/include/gnu/stubs.h
 ./bgp/bgp.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/stddef.h
@@ -674,15 +663,14 @@ ParsecSimulation.o: ./include/Common.h ./include/Util.h /usr/include/assert.h
 ./include/bb.o: /usr/include/bits/huge_val.h /usr/include/bits/mathdef.h
 ./include/bb.o: /usr/include/bits/mathcalls.h
 ./include/bb.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/float.h
-./include/bb.o: ./include/debug.h ./include/simclock.h ./include/API.h
-./include/bb.o: /usr/include/sys/types.h /usr/include/bits/types.h
-./include/bb.o: ./include/time.h /usr/include/endian.h
-./include/bb.o: /usr/include/bits/endian.h /usr/include/sys/select.h
-./include/bb.o: /usr/include/bits/select.h /usr/include/bits/sigset.h
-./include/bb.o: /usr/include/sys/sysmacros.h ./include/ip.h
-./include/bb.o: ./include/Common.h ./include/rreq.h /usr/include/stdlib.h
-./include/bb.o: /usr/include/alloca.h ./include/messages.h
-./include/bb.o: /usr/include/stdio.h
+./include/bb.o: ./include/debug.h ./include/API.h /usr/include/sys/types.h
+./include/bb.o: /usr/include/bits/types.h ./include/time.h
+./include/bb.o: /usr/include/endian.h /usr/include/bits/endian.h
+./include/bb.o: /usr/include/sys/select.h /usr/include/bits/select.h
+./include/bb.o: /usr/include/bits/sigset.h /usr/include/sys/sysmacros.h
+./include/bb.o: ./include/ip.h ./include/Common.h ./include/rreq.h
+./include/bb.o: /usr/include/stdlib.h /usr/include/alloca.h
+./include/bb.o: ./include/messages.h /usr/include/stdio.h
 ./include/bb.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/stdarg.h
 ./include/bb.o: /usr/include/libio.h /usr/include/_G_config.h
 ./include/bb.o: /usr/include/bits/stdio_lim.h /usr/include/unistd.h
@@ -808,7 +796,7 @@ ParsecSimulation.o: ./include/Common.h ./include/Util.h /usr/include/assert.h
 ./include/driver.o: /usr/include/bits/huge_val.h /usr/include/bits/mathdef.h
 ./include/driver.o: /usr/include/bits/mathcalls.h
 ./include/driver.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/float.h
-./include/driver.o: ./include/debug.h ./include/simclock.h ./include/API.h
+./include/driver.o: ./include/debug.h ./include/API.h
 ./include/driver.o: /usr/include/sys/types.h /usr/include/bits/types.h
 ./include/driver.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/stddef.h
 ./include/driver.o: ./include/time.h /usr/include/endian.h

@@ -66,7 +66,6 @@ ename   rip[MAX_DOM_NUMBER];
 ename	ralloc[MAX_PARTITION_NUM];
 ename 	tcp[MAX_PARTITION_NUM];
 ename   ParsecStatistics;
-ename   SimulationClock;
 
 ename bgp;
 
@@ -443,10 +442,6 @@ void start_simulation(int initial_seed, int trace_level) {
     /* create one entity to gather statistics */
     ParsecStatistics = new Statistics(self);
 	
-    /* create entity to show progress of simulation */
-    SimulationClock = new SimClock(self);
-    send print_time{} to SimulationClock;
-  
     /* first the Channel related stuff... */
     for (i = 0; i < NumPartition; i++) 
 	{
@@ -966,7 +961,6 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
 				      send Terminate{} to ParsecTcpSenders[k];
 				  for (k = 0; k < n_tcp_receivers; k++)
 				      send Terminate{} to ParsecTcpReceivers[k];
-				  send terminate{} to SimulationClock;
 				  
 				  for(k=0; k < n_bbs; k++)
 				      send Terminate{} to ParsecBBs[k].bb_entity;
