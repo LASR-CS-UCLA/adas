@@ -13,7 +13,8 @@
 #include "API.h"
 #include "rip.h"
 #include "ia.h"
-#include "bgp.h"
+//#include "bgp.h"
+#include "bgp_ipaddress.h"
 #include "stat.h"
 #include "messages.h"
 #include <limits.h>
