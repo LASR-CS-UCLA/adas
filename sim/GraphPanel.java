@@ -9,8 +9,8 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
         Color.pink, Color.white, Color.yellow, Color.black};
    static int taken[]={-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1}; 
 		
-  final int MAX_NODES = 260;
-  final int MAX_EDGES = 400;
+  final int MAX_NODES = 5000;
+  final int MAX_EDGES = 40000;
   final int MAX_TRACERS = 20;
   final int MAX_MCAST_GROUPS = 100;
   final int MAX_DOMAINS = 20;
