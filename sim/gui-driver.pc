@@ -1,0 +1,1071 @@
+/*
+ * client (or is it server?) to be used as receiver of requests from the
+ * GUI. The main file where the execution begins
+ */
+
+#include <stdio.h>
+#include <errno.h>
+#include <unistd.h>
+#include "Common.h"
+#include "API.h"
+#include "dvmrp.h"
+#include "rreq.h"
+#include "driver.h"	
+#include "messages.h"	/* this is just for the constants*/
+#include "rip/bellmanford.h"	 
+
+#include "Util.h"
+#include "stat.h"
+#include "bgp/bgp.h"
+
+/* function declarations */
+int establish(int);
+char itoa(int);
+void check_request(int i, int seed, int trace_level);
+void start_simulation(int initial_seed, int trace_level);
+void simulate(int, int, int, int, int);
+
+int read_data(int,char *,int);
+int write_data(int,char *,int);
+int get_connection(int);
+
+void remove_edge(int, int);
+void add_edge(int, int, long, long, int, int, int, int, int);
+
+/* some globals */
+int PORT;
+int first_time = 1;
+int receiver_type;	
+int egress_type; 	/* InterDomain Measurement method, defined in channel.h	*/
+Node Nodes[MAX_NODE_NUMBER];
+filter Filters[MAX_FILTERS];
+
+int n_plain_routers;	/* routers */
+int n_routers;		/* how many routers so far*/
+int n_senders;		/* number of senders so far*/
+int n_receivers;	/* number of receivers so far*/
+int n_tcp_senders;	/* number of tcp senders so far*/
+int n_tcp_receivers;	/* number of tcp receivers so far*/
+int n_bbs;		/* Number of bandwidth brokers*/
+int n_nodes;		/* total number of nodes (sum of the above 6 vars)*/
+int n_domains;		/* Number of DS domains*/
+int n_filters;		/* Number of filters*/
+int currentID = 0;
+
+int NumPartition;		
+int NumModule;
+
+ename 	ParsecSenders[MAX_NODE_NUMBER]; 
+ename 	ParsecReceivers[MAX_NODE_NUMBER]; 
+ename 	ParsecTcpSenders[MAX_NODE_NUMBER]; 
+ename 	ParsecTcpReceivers[MAX_NODE_NUMBER]; 
+BBinfo	ParsecBBs[MAX_DOM_NUMBER];
+ename 	channel[MAX_PARTITION_NUM];
+ename 	dvmrp[MAX_PARTITION_NUM];
+ename   rip[MAX_DOM_NUMBER];
+ename	ralloc[MAX_PARTITION_NUM];
+ename 	tcp[MAX_PARTITION_NUM];
+ename   ParsecStatistics;
+ename   SimulationClock;
+
+ename bgp;
+
+int 	NodeMap[MAX_NODE_NUMBER];
+int 	DomainMap[MAX_NODE_NUMBER];
+
+/* PARSEC related globals */
+ename 	simulationManager;
+
+int expo(int mean, unsigned short seed[3])
+{
+    return ((int)((exp((1.0-pc_erand(seed))) * ((double) mean)) +1)); 
+}
+
+void reset()
+{
+    int i; 	
+
+    printf("Reseting simulation\n");
+
+    for (i = 0; i < MAX_NODE_NUMBER; i++)
+	Nodes[i].howmany = 0;
+
+    n_routers = 0;   /* initialize globals to zero */
+    n_plain_routers = 0;
+    n_senders = 0;
+    n_receivers = 0;
+    n_tcp_senders = 0;
+    n_tcp_receivers = 0;
+    n_bbs = 0;
+    n_nodes = 0;
+    n_domains = 0;
+    n_filters = 0;
+    currentID = 0;
+}
+
+/* entity driver:
+ *	establishes a connection with establish(),
+ *	then awaits for a connection from a client 
+ *	using get_connection(), and finally (when the
+ *	request arrives and if it is accepatable) forks
+ *	a child process to serve the request,
+ *	and then awaits for another connection and so on
+ */
+
+entity driver(int argc, char **argv) stacksize (4000000)
+{
+    int s,t;
+    int i;
+    int trace_level;
+    int seed;
+    
+    if (argc < 5) 
+	{
+		printf("Usage: %s <port-number> <seed> <receiver_adaptation_type> <EWMA=0/TIME_WINDOW=1> [trace_level]\n",argv[0]);
+		exit(1);
+    	}
+		
+    PORT = atoi(argv[1]);
+    seed = atoi(argv[2]);
+    receiver_type = atoi(argv[3]);
+    egress_type = atoi(argv[4]);
+
+    trace_level = DEF_TRACE;
+    
+    if(argc > 5)
+	trace_level = (int)strtol(argv[5], (char **)NULL, 16);
+
+    simulationManager = self;
+    
+    if ((s = establish(PORT)) < 0) 
+	{
+	    perror("establish");
+	    exit(1);
+	}
+
+    if ((t = get_connection(s)) < 0) 
+	{
+	    perror("accept"); 
+	    exit(1);
+	}
+
+    reset();
+    close(s);
+    while (first_time) 
+	{
+	    check_request(t,seed, trace_level);
+	}
+    
+    /* And now, go into receive mode where the various entities
+     * send requests that will be interpreted and forwarded to the
+     * GUI for display
+     */
+} /* driver */
+
+/*
+ * check_request:
+ *
+ * This function reconstructs the topology according to instructions given
+ * from the  GUI. when the GUI says go it creates all entities
+ *
+ */
+
+void check_request(int s, int seed, int trace_level)
+{
+    	Request req;
+    	Reply rep;
+    	int i, j;
+
+	read_data(s, (char *)&req, sizeof(Request));
+	
+	/*
+	 * start constructing topology locally so that when we
+	 * receive a start simulation request for the first time
+	 * we can get things rolling
+	 */
+
+	switch (req.type) 
+	    {
+	    case RESET:
+		reset();
+		break;
+	    case ADD_TRACER:
+		if( n_filters < MAX_FILTERS) 
+		    {
+			Filters[n_filters].node = req.filt.node;
+			Filters[n_filters].src = req.filt.src;
+			Filters[n_filters].dst = req.filt.dst;
+			Filters[n_filters].proto = req.filt.proto;
+			n_filters++;
+			rep.which = 0;
+		    }
+		else
+		    rep.which = -2;	
+		write_data(s, (char *)&rep, sizeof(Reply));
+		break;
+	    case ADD_SENDER:
+		Nodes[n_nodes].num_of_rec = req.rec_num;
+		Nodes[n_nodes].domain = req.domain;
+		Nodes[n_nodes].start = req.start;
+		Nodes[n_nodes].sleep = req.sleep; /* time to stop for UDP senders */
+		for(i = 0; i < MAX_REC_NUM; i++) 
+		    {
+			Nodes[n_nodes].dest_sin_addr[i] = req.dest[i];
+		    }
+		
+		Nodes[n_nodes].type = SENDER;
+		Nodes[n_nodes].sender_type = req.sender_type;
+		Nodes[n_nodes].sender_traffic = req.sender_traffic;
+		for (i = 0; i < NUM_OF_TPARMS; i++) 
+		    {
+			Nodes[n_nodes].tspecs[i] = req.tspecs[i];
+		    }
+
+		rep.which = Nodes[n_nodes].id = currentID;
+		n_nodes++;
+		write_data(s, (char *)&rep, sizeof(Reply));
+		currentID++;
+		break;
+	    case ADD_RECEIVER:
+		Nodes[n_nodes].domain = req.domain;
+		Nodes[n_nodes].type = RECEIVER;
+		Nodes[n_nodes].dest_sin_addr[0] = req.which;
+		Nodes[n_nodes].tspecs[0] = req.tspecs[0];
+
+		rep.which = Nodes[n_nodes].id = currentID;
+		n_nodes++;
+		write_data(s, (char *)&rep, sizeof(Reply));
+		currentID++;
+		break;
+	    case ADD_TCP_SENDER:
+		Nodes[n_nodes].domain = END_DOMAIN;
+		Nodes[n_nodes].num_of_rec = req.rec_num;
+		Nodes[n_nodes].tspecs[0] = req.tspecs[0];  /* subscribed rate */
+		for(i = 0; i < MAX_REC_NUM; i++) 
+		    {
+			Nodes[n_nodes].dest_sin_addr[i] = req.dest[i];
+		    }
+		Nodes[n_nodes].type = TCP_SENDER;
+		Nodes[n_nodes].sender_type = req.sender_type;
+		Nodes[n_nodes].sender_traffic = req.sender_traffic;
+		Nodes[n_nodes].data = req.data;
+		Nodes[n_nodes].sleep = req.sleep;
+		Nodes[n_nodes].start = req.start;
+		rep.which = Nodes[n_nodes].id = currentID;
+		n_nodes++;
+		write_data(s, (char *)&rep, sizeof(Reply));
+		currentID++;	  
+		break;
+	    case ADD_TCP_RECEIVER:
+		Nodes[n_nodes].domain = END_DOMAIN;
+		Nodes[n_nodes].type = TCP_RECEIVER;
+		rep.which = Nodes[n_nodes].id = currentID;
+		n_nodes++;
+		write_data(s, (char *)&rep, sizeof(Reply));
+		currentID++;
+		break;
+	    case ADD_BB:
+		Nodes[n_nodes].type = BB;
+		Nodes[n_nodes].domain = req.domain;
+		rep.which = Nodes[n_nodes].id = currentID;
+		n_nodes++;
+		write_data(s, (char *)&rep, sizeof(Reply));
+		currentID++;
+		break;
+	    case ADD_ROUTER:
+	    case ADD_BROUTER:
+		ASSERT(n_nodes < MAX_NODE_NUMBER, "Cannot handle more Nodes");
+		if (req.type == ADD_ROUTER)
+		    Nodes[n_nodes].type = ROUTER;
+		else
+		{
+		    Nodes[n_nodes].type = ROUTER_BORDER;
+		    printf("Addign border router %d\n",n_nodes);
+		}
+		Nodes[n_nodes].domain = req.domain;
+		
+		if ((req.domain+1) > n_domains) /* since domains # start from zero */
+		    n_domains++;
+		
+		rep.which = Nodes[n_nodes].id = currentID;
+		n_nodes++;
+		write_data(s, (char *)&rep, sizeof(Reply));
+		currentID++;
+		break;
+	    case ADD_EDGE: 
+		add_edge(req.source, req.dest[0], req.delay, req.bw, req.quetype, req.min_thres, req.max_thres, req.quesize, req.pquesize);
+		break;
+		/* all the REMOVE requests have been made with external id! */
+	    case REMOVE_SENDER:
+	    case REMOVE_RECEIVER:
+	    case REMOVE_ROUTER:
+		/* simply overwite the removed node with the last one */
+		Nodes[req.which] = Nodes[n_nodes-1];
+		Nodes[req.which].id = req.which;
+		n_nodes--;
+		currentID--;
+		
+		/* what happens to the edges? of ALL the nodes: */
+		/* the remove will be handled ok, but the "rename" needs to be
+		 * handled here
+		 */
+		for (i = 0; i < n_nodes; i++)
+		    for (j = 0; j < Nodes[i].howmany; j++)
+			if (Nodes[i].neighbors[j].dest == n_nodes)
+			    Nodes[i].neighbors[j].dest = req.which;
+		break;
+	    case REMOVE_EDGE:
+		remove_edge(req.source, req.dest[0]);
+		break;
+	    case N_STEPS:
+		if (first_time) 
+		    {
+			start_simulation(seed, trace_level);
+			first_time = 0;
+		    }	
+		/* collect state */
+		simulate(req.which, req.cost, req.source, s, trace_level);
+		exit(0); /* successful termination */
+		break;
+	    case QUIT:
+		rep.type = QUIT_ACK;
+		write_data(s, (char *)&rep, sizeof(Request));
+		close(s);
+		exit(0);
+		break;
+	    case HANDOFF:
+	    case QUIT_ACK:
+		fprintf(stderr, "Should not get here check_request()\n");
+		break;
+	    }	
+}
+
+void remove_edge(int source, int dest)
+{
+    int j;
+    for (j = 0; j < Nodes[source].howmany; j++)
+	if (Nodes[source].neighbors[j].dest == dest) 
+	    {
+		Nodes[source].neighbors[j] = Nodes[source].neighbors[ --Nodes[source].howmany ];
+		break;
+	    }
+    /* do the same for the other part of the edge */
+    for (j = 0; j < Nodes[dest].howmany; j++)
+	if (Nodes[dest].neighbors[j].dest == source) 
+	    {
+		Nodes[dest].neighbors[j] = Nodes[dest].neighbors[ --Nodes[dest].howmany ];
+		break;
+	    }
+}
+
+
+void add_edge(int s, int d, long delay, long bw, int quetype, int min_thres, int max_thres, int quesize, int pquesize)
+{
+    int k;	
+    int source, dest;
+    int source_found = 0;
+    int dest_found = 0;
+
+    source = dest = -1;
+		
+    for (k = 0; k < n_nodes; k++) 
+	{
+	    if (Nodes[k].id == s) 
+		{
+		    source = k;
+		    source_found = 1;
+		}
+	    if (Nodes[k].id == d) 
+		{
+		    dest = k;
+		    dest_found = 1;
+		}
+	}
+
+    if (!source_found || !dest_found) 
+	{
+	    fprintf(stderr, "add_edge() could not add edge (%d, %d)\n", s,d);
+	    exit(-1);
+	}
+	  
+    Nodes[source].neighbors[ Nodes[source].howmany].dest = dest;
+    Nodes[dest].neighbors[ Nodes[dest].howmany].dest = source;
+
+    Nodes[dest].neighbors[Nodes[dest].howmany].delay = delay;
+    Nodes[source].neighbors[ Nodes[source].howmany].delay = delay;
+
+    Nodes[dest].neighbors[Nodes[dest].howmany].bw = bw;
+    Nodes[source].neighbors[ Nodes[source].howmany].bw = bw;
+
+    Nodes[dest].neighbors[Nodes[dest].howmany].quetype = quetype;
+    Nodes[source].neighbors[ Nodes[source].howmany].quetype = quetype;
+	  
+    Nodes[dest].neighbors[ Nodes[dest].howmany].min_thres = min_thres;
+    Nodes[source].neighbors[ Nodes[source].howmany].min_thres = min_thres;
+	  
+    Nodes[dest].neighbors[ Nodes[dest].howmany].max_thres = max_thres;
+    Nodes[source].neighbors[ Nodes[source].howmany].max_thres = max_thres;
+
+    Nodes[dest].neighbors[ Nodes[dest].howmany].quesize = quesize;
+    Nodes[source].neighbors[ Nodes[source].howmany].quesize = quesize;
+
+    Nodes[dest].neighbors[ Nodes[dest].howmany].pquesize = pquesize;
+    Nodes[source].neighbors[ Nodes[source].howmany].pquesize = pquesize;
+	  
+    Nodes[dest].neighbors[ Nodes[dest].howmany].domain = Nodes[source].domain;
+    Nodes[source].neighbors[ Nodes[source].howmany].domain =Nodes[dest].domain;
+		
+    Nodes[source].howmany++;
+    Nodes[dest].howmany++;
+}
+
+
+void start_simulation(int initial_seed, int trace_level) {
+  
+    int		i, j, k;
+    sockaddr_in dest[MAX_REC_NUM], src;
+    adj_entry 	AdjacencyMatrix[MAX_NODE_NUMBER][MAX_NODE_NUMBER];
+    
+    int 	nid, nnum, node_id, partition;
+    int 	rout, sen, rec, bb, tcp_sen, tcp_rec, filter_id;
+    double 	tspec_parms[NUM_OF_TPARMS];
+    ADDRESS    	tmpaddr[MAX_INTERFACE_NUM];
+    struct link_char linkinfo[MAX_INTERFACE_NUM];
+    int		allocs_created = 0;
+    message	BB_topology bbtop;
+    message	BBentity bbentity;
+    int		bnum;
+    short   	seeds[3];
+
+    seeds[0] = seeds[1] = seeds[2] = (short)initial_seed;
+    NumPartition = MAX_PARTITION_NUM; /* API.h */
+  
+    /* create one entity to gather statistics */
+    ParsecStatistics = new Statistics(self);
+	
+    /* create entity to show progress of simulation */
+    SimulationClock = new SimClock(self);
+    send print_time{} to SimulationClock;
+  
+    /* first the Channel related stuff... */
+    for (i = 0; i < NumPartition; i++) 
+	{
+	    channel[i] = new CHANNEL(self, i, 100, egress_type, trace_level, ParsecStatistics); 
+	    dvmrp[i]   = new DVMRP(self, i, trace_level,ParsecStatistics);
+	    ralloc[i] = new Ralloc(self, i, trace_level,egress_type, ParsecStatistics);
+	    tcp[i] = new TCP(self, i, trace_level,ParsecStatistics);
+	}
+    while(allocs_created < NumPartition) 
+	{
+	    receive(top_over tov) 
+	      {	    
+		  allocs_created++;
+	      }
+	}
+
+    /* the following loop is MapNodes */
+    /* we cyclically assign nodes to partitions based on their node id */
+
+    for (i = 0; i < n_nodes; i++)
+	{
+	    NodeMap[i] = (i * NumPartition) / n_nodes;
+	}
+    for (i = 0; i < n_nodes; i++) 
+	{
+	    switch (Nodes[i].type) 
+		{
+		case ROUTER:
+		case ROUTER_BORDER:
+		    /* create the interfaces: */
+		    n_plain_routers++;
+		    memcpy((struct link_char *)linkinfo, (struct link_char *)(Nodes[i].neighbors), sizeof(struct link_char)*Nodes[i].howmany);
+		    send node_char_msg {
+			Nodes[i].id, Nodes[i].howmany, linkinfo,Nodes[i].type, Nodes[i].domain
+			  } to ralloc[NodeMap[i]];
+				
+		    break;
+		case BB:
+		    /* create the interfaces: */
+		    for (j = 0; j < Nodes[i].howmany; j++) 
+			{
+			    tmpaddr[j] = Nodes[i].neighbors[j].dest;  
+			}
+		    if(n_bbs < MAX_DOM_NUMBER) 
+			{
+			    ParsecBBs[n_bbs].bb_entity = new BBd(self, Nodes[i].id, Nodes[i].domain, Nodes[i].howmany, tmpaddr, trace_level, ParsecStatistics);
+			    ParsecBBs[n_bbs].dom_id = Nodes[i].domain;
+			    ParsecBBs[n_bbs].bbid = Nodes[i].id;
+			    n_bbs++;
+			} 
+		    else 
+			{
+			    fprintf(stderr, "Couldn't add bb for new domain\n");
+			    exit(-1);
+			}
+		    break;
+		case SENDER:
+		    for(k = 0; k < MAX_REC_NUM; k ++) 
+			{
+			    dest[k].sin_addr = Nodes[i].dest_sin_addr[k];
+			    dest[k].sin_port = 20;
+			}
+		    src.sin_addr = i;
+		    src.sin_port = 20;
+		    for (j = 0; j < NUM_OF_TPARMS; j++)
+			tspec_parms[j] = Nodes[i].tspecs[j];
+		    ParsecSenders[n_senders++] = new RSVP_Sender(self, dest, Nodes[i].num_of_rec, src, tspec_parms, Nodes[i].sender_type, Nodes[i].sender_traffic, trace_level, Nodes[i].start, Nodes[i].sleep,ParsecStatistics);
+		    break;
+		case RECEIVER:
+		    /* can be either -1 or "itself" depending where 
+		     * simulatio.AddReceiver
+		     * was called from (LoadTopology/GraphPanel) better fix it!
+		     */
+		    if (Nodes[i].dest_sin_addr[0] == -1)
+			dest[0].sin_addr = i;
+		    else
+			dest[0].sin_addr = Nodes[i].dest_sin_addr[0];
+		    dest[0].sin_port = 20;
+		    
+		    if ( (int)Nodes[i].tspecs[0] == 0 ) 
+			{
+			    ParsecReceivers[n_receivers++] = new RSVP_Receiver(self, i, dest[0], FF, receiver_type,trace_level,ParsecStatistics);
+			}	
+		    else 
+		       ParsecReceivers[n_receivers++] =	new RSVP_Receiver(self, i, dest[0], WF, receiver_type,	trace_level, ParsecStatistics); 
+		    break;
+		case TCP_SENDER:
+		    (void)pc_jrand(seeds);
+		    ParsecTcpSenders[n_tcp_senders++] = new TCP_Sender(self, (ADDRESS)i, Nodes[i].dest_sin_addr, Nodes[i].num_of_rec, (long)Nodes[i].tspecs[0], Nodes[i].sender_type, Nodes[i].sender_traffic, seeds, trace_level, Nodes[i].data, Nodes[i].sleep, Nodes[i].start, ParsecStatistics);
+		    break;
+		case TCP_RECEIVER:
+		    ParsecTcpReceivers[n_tcp_receivers++] = new TCP_Receiver(self, (ADDRESS)i, trace_level,ParsecStatistics);
+		    break;
+		} /* switch */	
+	} /* for(i..) */
+    for (i=0;i<n_domains;i++)
+    	rip[i]= new RIP(self, i, trace_level,ParsecStatistics); 
+    printf("Domains %d\n",n_domains);
+    for(i=0;i<n_nodes;i++)
+	DomainMap[i]=Nodes[i].domain;
+    
+       bgp = new BGP(self, trace_level, ParsecStatistics);
+
+  /*
+   * the following lines of code (many of them) implement assign_nodes
+   */
+  printf("Num nodes %d\n",n_nodes);
+  for( node_id = 0 ; node_id < n_nodes; node_id++ ) 
+      {	
+	  send node_to_create{ 
+	      node_id, Nodes[node_id].domain,Nodes[node_id].type 
+		} to ParsecStatistics;
+	  partition = NodeMap[node_id];
+	  send node_to_create{ 
+	      node_id, Nodes[node_id].domain,Nodes[node_id].type 
+		} to channel[partition];
+	  send node_to_create{ 
+	      node_id, Nodes[node_id].domain,Nodes[node_id].type 
+		} to dvmrp[partition];
+	  if ((int)Nodes[node_id].domain>=0)
+	      {
+		  send node_to_create{ 
+		      node_id, Nodes[node_id].domain,Nodes[node_id].type } to rip[Nodes[node_id].domain];
+	      }
+	  else
+	      send node_to_create{ 
+		  node_id, Nodes[node_id].domain,Nodes[node_id].type 
+		    } to rip[0];
+	  if(Nodes[node_id].type == TCP_SENDER || Nodes[node_id].type == TCP_RECEIVER)
+	      send node_to_create{ 
+	      node_id, Nodes[node_id].domain,Nodes[node_id].type 
+		} to tcp[partition];
+
+          if(Nodes[node_id].type == ROUTER_BORDER)
+                send node_to_create{
+                        node_id, Nodes[node_id].domain, Nodes[node_id].type
+                    } to bgp;
+
+      }
+  /* Create filters in channel entities */
+
+  for ( filter_id = 0; filter_id < n_filters; filter_id++) 
+      {
+	  partition = NodeMap[Filters[filter_id].node];
+	  send filter_add {
+	      Filters[filter_id].node, Filters[filter_id].src, Filters[filter_id].dst, Filters[filter_id].proto
+		} to channel[partition];
+      }
+
+  send top_over{} to ParsecStatistics;
+  send start_simulation{} to ParsecStatistics;
+  
+  /* finish assigning nodes */
+  for( j = 0; j < NumPartition; j++)
+      {
+	  send top_over{} to channel[j];
+	  send top_over{} to dvmrp[j];
+	  send top_over{} to tcp[j];
+	  send top_over{} to ralloc[j];
+      }
+  for (j = 0; j < n_domains; j++)
+      send top_over{} to rip[j];
+
+  send top_over{} to bgp;
+                
+  for( j = 0; j < NumPartition; j++ )
+      {
+	  send local_entity{ IPPROTO_DVMRP, dvmrp[j], -1 } to channel[j];
+	  send local_entity{ IPPROTO_TCP, tcp[j], -1 } to channel[j];
+	  send local_entity{ IPPROTO_INDRA, ralloc[j], -1} to channel[j];
+	  send local_entity{ IPPROTO_CHANNEL, channel[j], -1 } to dvmrp[j];
+	  for (i = 0; i < n_domains; i++)
+	      send local_entity{ IPPROTO_CHANNEL, channel[j], -1 } to rip[i];
+	  send local_entity{ IPPROTO_CHANNEL, channel[j], -1 } to tcp[j];
+	  send local_entity{ IPPROTO_CHANNEL, channel[j], -1 } to ralloc[j];
+	  send local_entity{ IPPROTO_DVMRP, dvmrp[j], -1} to ralloc[j];
+      }
+  for (i = 0; i < n_domains; i++)
+      for (j = 0; j < NumPartition; j++ )
+	  {
+	      send local_entity{ IPPROTO_RIP, rip[i], -1 } to channel[j];
+	  }
+
+  for(j = 0; j < NumPartition; j++)  
+        send local_entity{ IPPROTO_BGP, bgp, -1} to channel[j];
+                
+  for(j = 0; j < n_domains; j++)
+        send local_entity{ IPPROTO_BGP, bgp, -1} to rip[j];
+     
+
+  rout = 0; 
+  sen = 0;
+  rec = 0;
+  bb = 0;
+  tcp_sen = 0;
+  tcp_rec = 0; 
+  for ( j = 0; j < n_nodes; j++ )	
+      {
+	  partition = NodeMap[j];
+	  switch (Nodes[j].type) 
+	      {
+	      case ROUTER:
+	      case ROUTER_BORDER:
+		  rout++;
+		  break;
+	      case BB:
+		  bnum = 0;
+		  nnum = Nodes[j].howmany;
+		  for (i = 0; i < nnum ; i++) 
+		      {
+			  nid = Nodes[j].neighbors[i].dest;
+			  if (Nodes[nid].type == BB) 
+			      {
+				  for(k = 0; k < n_bbs; k++) 
+				      {
+					  if(nid == ParsecBBs[k].bbid)
+					      break;
+				      }	
+				  if (k < n_bbs) 
+				      {
+					  bbtop.neighbor[bnum] = ParsecBBs[k].bb_entity;
+					  bbtop.neighbor_dom_id[bnum] = ParsecBBs[k].dom_id;
+					  bbtop.neighbor_id[bnum] = ParsecBBs[k].bbid;
+					  bnum ++;
+				      }
+				  else 
+				      {
+					  fprintf(stderr, "Could not find neighboring BB for BB: %d\n", Nodes[j].id);
+					  exit(-1);
+				      }	
+			      }
+		      }
+		  bbtop.num_of_neighbors = bnum;
+		  send bbtop to ParsecBBs[bb].bb_entity;
+		  bb++;
+		  break;
+	      case SENDER:
+		  send local_entity{ 
+		      IPPROTO_RSVP, ParsecSenders[sen], j 
+			} to channel[partition];
+		  send local_entity{ 
+		      IPPROTO_CHANNEL, channel[partition], -1 
+			} to ParsecSenders[sen];
+		  send local_entity{ 
+		      IPPROTO_DVMRP, dvmrp[partition], -1
+			} to ParsecSenders[sen];	
+		  if ((int)Nodes[j].domain>=0)
+		      send local_entity{ 
+		            IPPROTO_RIP, rip[Nodes[j].domain], -1
+			} to ParsecSenders[sen];
+		  else
+		      send local_entity{ 
+			    IPPROTO_RIP, rip[0], -1
+			      } to ParsecSenders[sen];
+		  sen++;
+		  break;
+	      case RECEIVER:
+		  send local_entity{ 
+		      IPPROTO_RSVP, ParsecReceivers[rec], j 
+			} to channel[partition];
+		  send local_entity{ 
+		      IPPROTO_CHANNEL, channel[partition], -1 
+			} to ParsecReceivers[rec];
+		  send local_entity{ 
+		      IPPROTO_DVMRP, dvmrp[partition], -1
+			} to ParsecReceivers[rec];
+		  if ((int)Nodes[j].domain>=0)
+		      send local_entity{ 
+		            IPPROTO_RIP, rip[Nodes[j].domain], -1
+			      } to ParsecReceivers[rec];
+		  else
+		      send local_entity{ 
+				  IPPROTO_RIP, rip[0], -1
+				    } to ParsecReceivers[rec];
+		  rec++;				 
+		  break;
+	      case TCP_SENDER:
+		  send local_entity{ 
+		      IPPROTO_CHANNEL, channel[partition], -1 
+			} to ParsecTcpSenders[tcp_sen];
+		  send local_entity{ 
+		      IPPROTO_TCP_APP, ParsecTcpSenders[tcp_sen], j 
+			} to tcp[partition];
+		  send local_entity{ 
+		      IPPROTO_TCP, tcp[partition], -1 
+			} to ParsecTcpSenders[tcp_sen];
+		  tcp_sen++;
+		  break;
+	      case TCP_RECEIVER:
+		  send local_entity{ 
+		      IPPROTO_TCP_APP, ParsecTcpReceivers[tcp_rec], j 
+			} to tcp[partition];
+		  send local_entity{ 
+		      IPPROTO_TCP, tcp[partition], -1 
+			} to ParsecTcpReceivers[tcp_rec];
+		  tcp_rec++;				 
+		  break;
+	      }
+      }
+  if (sen != n_senders || rec != n_receivers || bb!=n_bbs || tcp_sen != n_tcp_senders || tcp_rec != n_tcp_receivers )
+      printf("THERE IS AN ERROR IN THE CODE!\n");
+  /* end of informing local comm. topology */
+  for( j = 0; j < NumPartition; j++)
+      {
+	  send top_over{} to channel[j];
+	  send top_over{} to dvmrp[j];
+	  send top_over{} to tcp[j];
+	  send top_over{} to ralloc[j];
+      }
+  for (j = 0; j < n_domains; j++)
+      {
+	  send top_over{} to rip[j];
+      }
+  for (j = 0; j < n_senders; j++) 
+      {
+	  send top_over{} to ParsecSenders[j];
+      }
+  for (j = 0; j < n_receivers; j++) 
+      {
+	  send top_over{} to ParsecReceivers[j];
+      }
+  for (j = 0; j < n_tcp_senders; j++) 
+      {
+	  send top_over{} to ParsecTcpSenders[j];
+      }
+  for (j = 0; j < n_tcp_receivers; j++) 
+      {
+	  send top_over{} to ParsecTcpReceivers[j];
+      }
+  for (j = 0; j < n_bbs; j++) 
+      {
+	  send top_over{} to ParsecBBs[j].bb_entity;
+      }
+  
+
+  /* inform channel entities about the rest of the channel entities  */
+  for( j = 0; j < NumPartition; j++ )
+      {
+	  send remote_entity{ 
+	      channel::NumPartition*sizeof(ename), NumPartition, NodeMap::n_nodes*sizeof(int), n_nodes 
+		}to channel[j]; 
+      }
+
+  for (j = 0; j < n_bbs; j++) 
+      {
+	  for(k = 0; k < n_bbs; k++) 
+	      if(ParsecBBs[k].dom_id == j) 
+		  {
+		      bbentity.BBent[j] = ParsecBBs[k].bb_entity;
+		      break;
+		  }		
+      }
+	  
+  bbentity.domainnum = n_bbs;
+  
+  for(j = 0; j < NumPartition; j++) 
+      {
+	  send bbentity 
+	    to channel[j];
+	  send bbentity 
+	    to ralloc[j];
+      }
+
+  /* end of assign_nodes */
+
+  /* Initialize the Adjacancy Matrix */
+  
+  for(i = 0; i < n_nodes; i++)
+      for(j = 0; j < n_nodes; j++)
+	  AdjacencyMatrix[i][j].bw = 0;
+
+  for (i=0; i < n_nodes; i++) 
+      {
+	  if(Nodes[i].type == SENDER || Nodes[i].type == RECEIVER || Nodes[i].type == TCP_SENDER || Nodes[i].type == TCP_RECEIVER)
+	      AdjacencyMatrix[i][i].type = ENDNODE;
+	  else if (Nodes[i].type == BB)
+	      AdjacencyMatrix[i][i].type = BBNODE;
+	  
+	  AdjacencyMatrix[i][i].domain  = Nodes[i].domain;
+      }
+
+  for (i = 0; i < n_nodes; i++)
+      for (j = 0; j < Nodes[i].howmany; j++) 
+	  {
+	      AdjacencyMatrix[i][Nodes[i].neighbors[j].dest].delay =  Nodes[i].neighbors[j].delay;
+	      AdjacencyMatrix[i][Nodes[i].neighbors[j].dest].bw = Nodes[i].neighbors[j].bw;
+	      AdjacencyMatrix[i][Nodes[i].neighbors[j].dest].quesize = Nodes[i].neighbors[j].quesize;
+	      AdjacencyMatrix[i][Nodes[i].neighbors[j].dest].pquesize = Nodes[i].neighbors[j].pquesize;						
+	      AdjacencyMatrix[i][Nodes[i].neighbors[j].dest].quetype = Nodes[i].neighbors[j].quetype;
+	      AdjacencyMatrix[i][Nodes[i].neighbors[j].dest].min_thres = Nodes[i].neighbors[j].min_thres;
+	      AdjacencyMatrix[i][Nodes[i].neighbors[j].dest].max_thres = Nodes[i].neighbors[j].max_thres;
+	      AdjacencyMatrix[i][Nodes[i].neighbors[j].dest].domain = Nodes[Nodes[i].neighbors[j].dest].domain;
+	  }
+
+  /* call this function to initialize the routing table */
+
+  initialize_routing_table(AdjacencyMatrix, n_nodes, dvmrp, NumPartition, NodeMap, trace_level, rip, n_domains, DomainMap); 
+
+  /* Initialize peer list of BGP nodes*/
+  for(i = 0; i < n_nodes; i++){
+         if(Nodes[i].type == ROUTER_BORDER){
+            for(j = 0; j < Nodes[i].howmany; j++){
+                send add_neighbor{ i, Nodes[i].neighbors[j].dest} to bgp;
+            }
+        } 
+  }
+
+  send top_over{} to bgp;
+
+  /* wait for the created entities to get ready for simulation */
+  NumModule = 4;
+  
+  for( i=0; i< NumPartition * NumModule + n_nodes-rout+n_domains; i++ ) 
+      {
+	  receive(ready r1);
+      }	
+  /* waiting for BGP's ready */
+  receive(ready r2);
+
+  printf("Starting simulation");
+
+  /* start simulation */
+  for( i = 0; i < NumPartition; i++ )
+      { 
+	  send start_sim{} to channel[i];
+	  send start_sim{} to dvmrp[i];
+	  send start_sim{} to tcp[i];
+	  send start_sim{} to ralloc[i];
+      }	
+  for (i = 0; i < n_domains; i++)
+      {
+	  send start_sim{} to rip[i];
+      }
+
+  send start_sim{} to bgp;  
+       
+  for( i = 0; i < n_senders; i++ )
+      {
+	  send start_sim{} to ParsecSenders[i];
+      }
+  for( i = 0; i < n_receivers; i++ )
+      {
+	  send start_sim{} to ParsecReceivers[i];
+      }
+  for( i = 0; i < n_tcp_senders; i++ )
+      {
+	  send start_sim{} to ParsecTcpSenders[i];
+      }
+  for( i = 0; i < n_tcp_receivers; i++ )	
+      {
+	  send start_sim{} to ParsecTcpReceivers[i];
+      }
+  for(i=0; i < n_bbs; i++) 
+      {
+	  send start_sim{} to ParsecBBs[i].bb_entity;
+      }
+  send Upcall{
+      TIME, -1, self, 0, 0, simclock()
+	} to self after GUI_TIMER_INTERVAL;
+} /* start_simulation() */
+
+
+void simulate(int delay, int steps, int nogui, int sock, int trace_level)
+{
+    clocktype start = simclock();
+    Reply rep;
+    int k;
+    clocktype internal_steps;
+
+    internal_steps = (clocktype)(steps * TU_SEC);
+  
+    while(1) 
+	{
+	    receive (Upcall event) 
+	      {
+		  if(event.message_type == TIME) 
+		      {
+			  rep.type = event.message_type;
+			  rep.cost = simclock()/TU_SEC;
+			  write_data(sock, (char *)&rep, sizeof(Request));
+			  send Upcall{
+			      TIME, -1, self, 0, 0, simclock()
+				} to self after GUI_TIMER_INTERVAL;
+		      } 
+		  else 
+		      {
+			  rep.type = event.message_type;
+			  rep.which = event.entity_type;
+			  rep.source = event.local_addr;
+			  if (event.entity_type == SENDER || event.entity_type == RECEIVER || event.entity_type == TCP_SENDER || event.entity_type == TCP_RECEIVER) 
+			      {
+				  rep.dest[0] = Nodes[event.local_addr].neighbors[0].dest; 
+				  /* ...because by default they have one neighbor! only */
+			      }
+			  else
+			      rep.dest[0] = event.iface;
+			  rep.cost = event.time_now;
+		      }
+	  
+		  if (!nogui || event.time_now - start >= internal_steps) 
+		      {
+			  if(rep.type != TIME) 
+			      {
+				  write_data(sock, (char *)&rep, sizeof(Request));
+                                  printf("Came here\n");
+			      }
+			  read_data(sock, (char *)&rep, sizeof(Request)); /* supposedly next request for Nsteps*/
+			  if (rep.type == QUIT) 
+			      {
+				  printf("Driver received termination request\n");
+				  fflush(stdout);
+				  for (k = 0; k < n_senders; k++)
+				      send Terminate{} to ParsecSenders[k];
+				  for (k = 0; k < n_receivers; k++)
+				      send Terminate{} to ParsecReceivers[k];
+				  for (k = 0; k < n_tcp_senders; k++)
+				      send Terminate{} to ParsecTcpSenders[k];
+				  for (k = 0; k < n_tcp_receivers; k++)
+				      send Terminate{} to ParsecTcpReceivers[k];
+				  send terminate{} to SimulationClock;
+				  
+				  for(k=0; k < n_bbs; k++)
+				      send Terminate{} to ParsecBBs[k].bb_entity;
+				  receive (ready rd) 
+				    {
+					for(k = 0; k < NumPartition; k++) 
+					    {
+						send Terminate{} to channel[k];
+						send Terminate{} to tcp[k];
+						send Terminate{} to dvmrp[k];
+						send Terminate{} to ralloc[k];
+					    }
+				    }
+					
+				  for(k = 0; k < n_domains; k++) 
+				      send Terminate{} to rip[k];
+
+                                  send Terminate{} to bgp;
+
+				  send end_statistics{} to ParsecStatistics;
+
+				  rep.type = QUIT_ACK;
+				  write_data(sock, (char *)&rep, sizeof(Request));
+				  receive (Terminate tt) 
+				    {
+					/* I do that so that the other entities get control in order
+					 * to eventually process the Terminate messages; when all
+					 * have terminated there will be no active entities so the
+					 * simulation will also cause the driver to exit
+					 */
+				    }
+				  return;
+			      }	
+			  if (rep.type == HANDOFF) 
+			      {
+				  int who = 0; 
+				  
+				  /* I assume: the remove, add egde have not succeeded (due to
+				   * socket configurations) so I do it from scratch
+				   */
+				  remove_edge(rep.which, rep.source);
+				  add_edge(rep.which, rep.dest[0], PROP_DELAY, LINK_BW, rep.quetype, rep.min_thres, rep.max_thres, rep.quesize, rep.pquesize);
+
+				  /* shit: req.which refers to absolute id and to get the
+				   * entity I have to look through all the nodes (solution: to
+				   * have an array of node entities in the first place instead of 3
+				   */
+		
+				  for (k = 0; k < n_nodes && rep.which >= k; k++)
+				      if (Nodes[k].type == RECEIVER)
+					  who++;
+
+				  send reroute_request{rep.dest, rep.cost} to ParsecReceivers[who-1];
+				} /* HANDOFF */
+			  start = simclock();
+			  internal_steps = rep.cost;
+			  delay = rep.which;
+			  nogui = rep.source;
+		      }
+		  
+		  if (!nogui)
+		      usleep(delay*1000); 
+	      }
+	} /* while(1) */
+} /* simulate() */
+
+/*
+ * itoa():
+ *
+ * takes as argument an integer in the range 1,9 and returns the
+ * corresponding character in ASCII
+ */
+
+char
+itoa(int i)
+{
+    switch(i) 
+	{
+	case(1):
+	    return '1';
+	case(2):
+	    return '2';
+	case(3):
+	    return '3';
+	case(4):
+	    return '4';
+	case(5):
+	    return '5';
+	case(6):
+	    return '6';
+	case(7):
+	    return '7';
+	case(8):
+	    return '8';
+	case(9):
+	    return '9';
+	default:
+	    return '0';
+	}
+}
+
+

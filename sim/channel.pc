@@ -1,0 +1,2600 @@
+
+#include <stdlib.h>
+#include <stdio.h>
+#include <strings.h>
+#include <sys/time.h>
+#include "channel.h"
+#include "tcp.h"
+#include "tcpip.h"
+#include "stat.h"
+
+extern int errno;
+
+int seqnum = 1;
+int numPacketsQueued=0;
+int numPacketsDropped=0;
+int numPacketsSpam=0;
+int numPacketsReceived=0;
+int numPacketsSent=0;
+
+entity CHANNEL(ename creator, int idnum, int success_rate, int meas_type, int trace_level, ename stat) stacksize(1000000)
+{
+    iplayer_info ip_info;
+    int	i, j, k;
+    ADDRESS my_id, lasthop,fh_router;
+    char payload[MAX_PKT];
+    int	local;
+    int	cur_node;
+    clocktype time_now;
+	
+    /* Initialization */
+    ip_info.node_count = 0;
+    ip_info.success_rate = success_rate;
+    ip_info.meas_type = meas_type;
+    ip_info.creator = creator;
+    ip_info.idnum = idnum;
+    ip_info.trace_level = trace_level;
+			 
+    /* Open trace file */
+    strcpy(ip_info.fname, CHANNEL_LOG_DIR);
+    sprintf(ip_info.node_id, ".%d", idnum);
+    strcat(ip_info.fname, CHANNEL_LOG_NAME);
+    strcat(ip_info.fname, ip_info.node_id);
+    ip_info.out = fopen(ip_info.fname, "w");
+	
+    if ( ip_info.out == NULL ) 
+	{
+	    printf("CHANNEL %d: can't open %s.\n", idnum, ip_info.fname);
+	    printf("Error returned %s\n",strerror(errno));
+	    exit(-1);
+	}
+
+    /* Initialize IP layer data structs */
+
+    initialize_ip_layer(&ip_info);
+	
+    /*----------------------------------------------------------------------*
+     * Now we can start, wait for packet from upper protocol or for packet	*
+     * from another channel entity or for a transmit timeout								*
+     *----------------------------------------------------------------------*/
+    
+    while(1) 
+	{
+	    receive (add_brouter abr) 
+	      {
+		  /* message to add border router */
+		  cur_node = find_node(&ip_info, abr.local_router);
+        
+		  if(cur_node == -1) 
+		      {
+			  fprintf(stderr, "Got add_brouter for unknown node: %d\n", abr.local_router);
+			  exit(-1);
+		      }
+
+		  ip_info.nodes[cur_node].num_of_border_routers += abr.router_num;
+
+		  for(i = 0; i < abr.router_num; i++) 
+		      {
+			  ip_info.nodes[cur_node].egress[abr.brouter_id[i]].real = 1;
+		      }
+	      } 
+	    or receive (packet_to_channel ptc1)
+	      {
+		 if(ptc1.ip_header.seqnum==seqnum)
+		      {
+			  seqnum++;
+		      }
+		  /* packet from upper layer */
+		  my_id = ptc1.my_id;
+		  lasthop = my_id;
+		  bcopy(ptc1.payload, payload, ptc1.size);
+		  if (ptc1.force == 1)
+		      {
+			  /* this packet is forced to be sent to a neighbor */
+			  forward_packet(&ip_info, my_id, ptc1.next_hop,lasthop,ptc1.ip_header, payload, ptc1.size, stat);
+		      }
+		  else
+		      {  
+			  process_packet(&ip_info, my_id, ptc1.my_id, ptc1.ip_header, payload,ptc1.size,stat); 
+		      }
+	      } 
+	    or receive (tx_timer t1) 
+	      {
+		  /* received transmission timer, time to send packet from the *
+		   * queue specified in the message*/
+		  time_now = simclock();
+		  dl_deliver_packet(& ip_info, t1.node_id, t1.link_dest,t1.nindex, t1.lindex, t1.tr, stat);
+	      } 
+	    or receive (ingress_percent ip) 
+	      {
+		  process_percent(&ip_info, ip.type, ip.ingress, ip.req_entity);
+	      } 
+	    or receive (rate_request rreq) 
+	      {
+		  process_rate_req(&ip_info, rreq.source, rreq.dest, rreq.req_entity);
+	      } 
+	    or receive (neighbor_query nq) 
+	      {
+		  process_nquery(&ip_info, nq.requestor, nq.node_addr);
+	      } 
+	    or receive (update_queue sq) 
+	      {
+		  /* search for local node */
+		  local = 0;
+		  local = find_node(&ip_info, sq.node_id);
+		  if (local != -1)
+		      queue_update(&ip_info, sq.node_id, sq.destination, sq.operation, sq.new_flow, sq.node_type, sq.rate_limit, sq.eid);
+		  else 
+		      {
+			  fh_router = sq.node_id;
+			  send sq to ip_info.channel[ip_info.NodeMap[fh_router]];
+		      }
+	      }
+	    or receive (channel_packet pkt)
+	      {
+		  /* packet from other channel entity */
+		  my_id = pkt.recver_id;
+		  lasthop = pkt.sender_id;        
+		  
+		  if (pkt.ip_header.seqnum>0 && pkt.ip_header.seqnum<seqnum)
+		      {
+			  send queue_packet{
+			      2,lasthop, DEQUEUE
+				} to stat;
+			  numPacketsQueued--;
+		      }
+		  bcopy(pkt.payload, payload, pkt.size);
+		  process_packet(&ip_info, my_id, pkt.sender_id, pkt.ip_header, payload, pkt.size,stat);
+	      } /* receive, channel_packet */
+	    or receive (Terminate tt) 
+	      {
+		  fprintf(stderr, "Channel %d exiting...\n",idnum);
+			
+		  for(i = 0; i < MAX_NODE_PER_ENTITY; i++) 
+		      {
+			  if(ip_info.nodes[i].node_id != -1) 
+			      {
+				  //printf("Node: %d cache_hits: %d cache_misses: %d\n", ip_info.nodes[i].node_id, ip_info.nodes[i].cache_hits, ip_info.nodes[i].cache_misses);
+			      }
+		      }
+		  break;
+	      } 
+	    or receive (nred_timer nred_t) 
+	      {
+		  run_nred_estimator(&ip_info, nred_t.nindex, nred_t.lindex);
+	      }
+	    or timeout in (1000000)
+	      {
+		  send ready{} 
+		      to creator;
+	      }
+	}    /* while(1) */
+} /* channel entity */
+
+
+/*
+ * process_packet:
+ *
+ * For a packet that arrives to this node, if it is destined for this
+ * node then submit it to upper protocol by calling submit_packet(),
+ * if it is an RSVP packet give it to RSVP or otherwise forward the packet
+ * to the next hop by calling forward_packet().
+ */
+
+void process_packet(iplayer_info *ip_infop, ADDRESS my_id, ADDRESS lasthop, struct ip iphdr, char *payload, int size, ename stat) 
+{
+    int flag;
+    if (iphdr.ip_src==my_id)
+	numPacketsSent++;
+    
+    if (iphdr.ip_dst == my_id)
+	{ /* packet for me, submit it */ 
+	    numPacketsReceived++;
+	    submit_packet(ip_infop, my_id, lasthop, iphdr, payload, size);
+	    send report_received{
+		1,my_id
+		  } to stat;
+	    return;
+	}    
+    flag = McastAddress(iphdr.ip_dst);
+    if (flag == FALSE )
+	{ /* unicast packet */
+	    if (iphdr.ip_src != my_id && (iphdr.ip_p == IPPROTO_RSVP || iphdr.ip_p == IPPROTO_INDRA))
+		{
+		    /* rsvp or req message, intercept it */
+		    submit_packet(ip_infop, my_id, lasthop, iphdr, payload, size);
+		    return;
+		}
+
+	    /* forward unicast packet */
+		
+	    forward_packet(ip_infop, my_id, iphdr.ip_dst, lasthop, iphdr, payload,size, stat); 
+	} 
+    else 
+	{
+	    /* multicast packet
+	     * First check whether it's from the reverse shortest packet,
+	     * otherwise drop the packet. Then ask multicast routed for
+	     * outgoing interfaces and send packet to every outgoing
+	     * interface.
+	     */
+	    if (my_id != iphdr.ip_src)
+		{
+		    send  unicast_route_query{ 
+			my_id, iphdr.ip_src, self 
+			  } to ip_infop->UniRouted;
+		    
+			receive (unicast_route ur1)
+			  {
+			      if (ur1.nexthop != lasthop)
+				  {
+				      fprintf(ip_infop->out, "%.4f|Node: %3d| Pkt failed RPF, dropped\n",NOW, my_id);
+				      return;
+				  }
+			  }
+		}
+
+	    /* Inform multicast routing protocol of any new 
+	     * (group, src) pair.
+	     */
+	    send GroupSrcInfo{
+		my_id, iphdr.ip_src, iphdr.ip_dst 
+		  } to ip_infop->MultiRouted;
+		
+	    if (iphdr.ip_src != my_id && iphdr.ip_p == IPPROTO_RSVP)
+		{
+		    /* rsvp message, intercept it */
+		    submit_packet(ip_infop, my_id, lasthop, iphdr, payload, size);
+		    return;
+		}
+ 
+	    forward_packet(ip_infop, my_id,iphdr.ip_dst, lasthop, iphdr,payload,size, stat);
+	}
+} /* process_packet() */
+
+/*
+ * packet destined for my_id, submit it to receiving entity
+ */
+void submit_packet(iplayer_info *ip_infop, ADDRESS my_id, ADDRESS lasthop, struct ip iphdr, char *payload, int size)
+{
+    ename recv_entity;
+    int index = -1;
+    int tracep =0;
+
+    switch (iphdr.ip_p)
+	{
+	case IPPROTO_DVMRP:
+	    recv_entity = ip_infop->MultiRouted;
+	    break;
+	case IPPROTO_INDRA:
+	    recv_entity = ip_infop->rreq_entity;
+	    break;
+	case IPPROTO_RSVP:
+	    index = find_node(ip_infop, my_id);
+	    if (index == -1)
+		return;
+	    recv_entity = ip_infop->nodes[index].rsvp;
+	    break;
+#ifdef TUNNEL
+	case IPPROTO_ROUTE:
+	    /* Reroute packet for the routing entity in this node */
+	    process_reroute_packet(payload, size, my_id, nodep);
+	    recv_entity = ip_infop->UniRouted;
+	    break;
+	case IPPROTO_RSVP_ROUTE:
+	    index = find_node(ip_infop, my_id);
+	    if (index == -1)
+		return;
+	    recv_entity = ip_infop->nodes[index].rsvp;
+	    break;
+	case IPPROTO_RSVP_TUN_ROUTE:
+	    index = find_node(ip_infop, my_id);
+	    if (index == -1)
+		return;
+	    recv_entity = ip_infop->nodes[index].rsvp;
+	    break;
+	case IPPROTO_IPIP:
+	    /* decapsulate the packet and reinject to the forwarding loop */
+	    memcpy((char *)&inner_ip, payload, sizeof(struct ip));
+	    inner_size = size - sizeof(struct ip);
+	    memcpy(in_payload, (payload+sizeof(struct ip)), inner_size);
+	    process_packet(ip_infop, my_id, lasthop, inner_ip,in_payload, inner_size);
+	    return;
+	    break;
+#endif /* TUNNEL */
+	case IPPROTO_UDP:
+	    index = find_node(ip_infop, my_id);
+	    if (index == -1)
+		return;
+	    recv_entity = ip_infop->nodes[index].rsvp;
+	    break;
+	case IPPROTO_TCP:
+	    recv_entity = ip_infop->tcp_entity;
+	    break;
+	default:
+	    break;
+	} /* switch */
+   
+    send packet_from_channel{ 
+	my_id, lasthop, iphdr, payload, size 
+	  } to recv_entity;
+
+    if(index == -1)
+	index = find_node(ip_infop, my_id);
+    
+    if(!ip_infop->nodes[index].filter_num)
+	tracep = 0;
+    else
+	tracep = trace_packet(ip_infop->nodes[index], iphdr, payload, size);
+
+    if(tracep)
+	print_packet(RECEIVE, iphdr, payload, size, lasthop, my_id, ip_infop->out);
+} /* submit_packet() */
+
+/*
+ * forward_packet:
+ *
+ * Forwards a packet to the next hop. To do so it sends a query to the
+ * routing protocol (unicast or multicast). After receiving the reply
+ * it creates a new packet header, enqueues the packet to the
+ * appropriate queue by calling enqueue_packet() and returns.
+ * 
+ * If the routing protocol indicates that the packet has to be encapsulated
+ * then an outer IP header is prepended to the packet and it is forwarded
+ * following the procedure above. 
+ *
+ */
+
+void forward_packet(iplayer_info *ip_infop,  ADDRESS my_id, ADDRESS destination, ADDRESS lasthop, struct ip iphdr, char *payload, int size, ename stat)
+{
+    ADDRESS nexthop;
+    ADDRESS erouter;
+    int out_if1, out_if2,next1,next2,dist1,dist2, is_filter;
+    int i, n_id = 0;
+    int index = 0;
+    int clid, res;
+    double meas;
+    double cur_meas, min_interval, cur_rate;
+    double exp_const;
+    clocktype tinterval, ftinterval;
+    unsigned long time_delta;
+    double bits, bytes;
+    
+    int RoutingType = 1;
+    int cur_domain = -1;  
+
+    clid = 0;
+	
+    if (my_id != iphdr.ip_src)
+	send report_received{
+	     2,my_id
+	       } to stat;
+
+    /* Maybe drop packet due to link errors, for now never happens */
+     
+    if (DropPacket(ip_infop->success_rate) == TRUE)
+	{
+	    return;
+	}
+
+    /* decrease ttl */
+    iphdr.ip_ttl --;
+
+    if(!iphdr.ip_ttl) 
+	{
+	    fprintf(ip_infop->out, "%.4f|Node: %3d|pkt %d -> %d dropped TTL expired\n",NOW, my_id, iphdr.ip_src, iphdr.ip_dst);
+	    printf("%d Dropping TTL packet with number %d\n",my_id,iphdr.seqnum);
+	    send report_ttldrop{
+		2,my_id
+		  } to stat; 
+	    return;
+	}
+	else
+	    printf("%d NOT dropping TTL packet with number %d and TTL %d\n",my_id,iphdr.seqnum, iphdr.ip_ttl);
+
+    /* Find node */
+
+    index = find_node(ip_infop, my_id);
+
+    if(index == -1) 
+	{
+	    //drop packet
+	    numPacketsDropped++;
+	    send report_dropped{
+		2, my_id
+		  } to stat;
+	    return;
+	}
+
+    /* See if there are enough input tokens available but *
+     * don't do this for source node or for BE traffic 		*/ 
+    if (iphdr.ip_src != my_id && ((iphdr.ip_tos >> 2) == DS_EF)) 
+	{
+	    /* find incoming link */
+	    for(i=0; i< ip_infop->nodes[index].num_of_interfaces; i++)
+		if (ip_infop->nodes[index].links[i].dest == lasthop) 
+		    {
+			clid = i;
+			break;
+		    }
+
+	    if(i==ip_infop->nodes[index].num_of_interfaces) 
+		{
+		    numPacketsDropped++;
+		    send report_dropped{
+			2, my_id
+			  } to stat;
+		    return;
+		}
+    
+	    /* Update num of input tokens  */
+    
+	    time_delta = simclock() - ip_infop->nodes[index].links[clid].itbf_last_pkt_t;
+	    bits = (time_delta * ip_infop->nodes[index].links[clid].itbf_rate_limit) / TU_SEC;
+	    bytes = bits / 8;
+	    ip_infop->nodes[index].links[clid].itbf_n_tok += bytes;
+	    ip_infop->nodes[index].links[clid].itbf_last_pkt_t = simclock();
+      
+	    if (ip_infop->nodes[index].links[clid].itbf_n_tok > MAX_BKT_SIZE)
+		ip_infop->nodes[index].links[clid].itbf_n_tok = MAX_BKT_SIZE;
+      
+	    if (iphdr.ip_len > ip_infop->nodes[index].links[clid].itbf_n_tok) 
+		{
+		    return;
+		} 
+	    else /* enough tokens are available */
+		ip_infop->nodes[index].links[clid].itbf_n_tok -= iphdr.ip_len;
+	} /* if EF packet, update input token buffer */
+
+    /************* filtering done here ******************/
+
+   send unicast_domain_query{
+        my_id, lasthop, self
+   } to stat;
+            
+   receive(unicast_domain_reply udr){
+       if(udr.if_same_domain==1){
+          cur_domain = udr.domain_id;
+            
+        send unicast_route_query{
+                my_id, lasthop,  self
+          } to ip_infop->RIPlayer[cur_domain];
+        receive (unicast_route ur1)
+        {
+          out_if1=ur1.out_if;
+          dist1=ur1.cost;  
+          next1=ur1.nexthop;
+          is_filter=ur1.is_filter;
+        }
+       }
+       else{
+         send unicast_route_query{
+              my_id, lasthop, self
+         } to ip_infop->BGPlayer;
+         receive(unicast_route ur1)
+         {
+          out_if1 = ur1.out_if;
+          dist1 = ur1.cost;
+          next1 = ur1.nexthop;
+          is_filter = ur1.is_filter;
+         }
+        }    
+  }
+
+    send unicast_domain_query{
+        my_id, iphdr.ip_src, self  
+    } to stat;
+          
+    receive(unicast_domain_reply udr){
+        if(udr.if_same_domain==1){
+          cur_domain = udr.domain_id;
+         
+        send unicast_route_query{
+                my_id, iphdr.ip_src,  self
+          } to ip_infop->RIPlayer[cur_domain];
+  	receive (unicast_route ur2)
+        {
+          out_if2=ur2.out_if;
+          dist2=ur2.cost;
+          next2=ur2.nexthop;   
+        }
+       }
+       else{
+         send unicast_route_query{
+              my_id, iphdr.ip_src, self
+         } to ip_infop->BGPlayer;
+         receive(unicast_route ur2)
+         {
+          out_if2 = ur2.out_if;    
+          dist2 = ur2.cost;
+          next2 = ur2.nexthop;
+         }
+        }
+    }
+
+    if (dist1==ROUTING_BELLMANFORD_INFINITY)
+	{
+		send report_dropped{
+			2, my_id
+			} to stat;
+		return;
+	}
+	
+    if (out_if1!=out_if2 && my_id!=iphdr.ip_src && is_filter==1 && next1>=0)
+	{ 
+	    printf("TIME %d: Node %d spam source %d destined for %d lasthop %d going thru %d interface %d\n",simclock(),my_id,iphdr.ip_src,iphdr.ip_dst,lasthop,next1,out_if1 );
+	    printf("Should be dist to source %d using %d and interface %d \n",dist2, next2,out_if2 );
+	    numPacketsSpam++;
+	    printf("%d Dropping spam packet with number %d\n",my_id,iphdr.seqnum);
+	    send report_spam{
+		2, my_id
+		  } to stat;
+	    return;
+	}		 
+    
+    /************ end of filtering **********************/
+/* added by Mengqiu on Aug 15. */  
+/* First of all, we need to determine if dest and my_id is in the same domain. */
+    send unicast_domain_query{
+        my_id, destination, self
+        } to stat;
+         
+    receive(unicast_domain_reply udr){
+        if (udr.if_same_domain==1)
+           RoutingType = 1;
+        else
+           RoutingType = 2;
+        cur_domain = udr.domain_id;
+    }
+
+    /* Unicast packet */
+        
+    if (McastAddress(destination) == FALSE)
+	{
+
+         if(RoutingType==1){ /*RIP*/
+            /* send RIP routing query */
+            send unicast_route_query{
+                my_id, destination,  self
+                  } to ip_infop->RIPlayer[cur_domain];
+
+            receive (unicast_route ur1)
+              {
+                  if (ur1.flags == ROUTE_EXPIRED)
+                      {
+                        numPacketsDropped++;
+                        send report_dropped{
+                                2, my_id
+                          } to stat;
+                          return;
+                      }
+                  /* Update cache */
+                  ip_infop->nodes[index].route_cache = ur1;
+                  ip_infop->nodes[index].cache_misses++;
+                  nexthop = ur1.nexthop;
+                  erouter = ur1.egress_router;
+              } /* receive */
+            /* else, cache failed */
+            /* disabled */
+          } /* end of RIP query */
+         else { /* added by Mengqiu on Aug 15. */
+            /* BGP query */
+            if(ip_infop->nodes[index].ntype == ROUTER_BORDER){
+                send unicast_route_query{
+                  my_id, destination, self
+                } to ip_infop->BGPlayer;
+                  
+                receive (unicast_route ur1)
+                {
+                  if (ur1.flags == 1) /* removed route */
+                      {
+                        numPacketsDropped++;
+                        send report_dropped{
+                                2, my_id
+                          } to stat;
+                          return;
+                      }
+                  /* Update cache */
+                  ip_infop->nodes[index].route_cache = ur1;
+                  ip_infop->nodes[index].cache_misses++;
+                  nexthop = ur1.nexthop;
+                  erouter = ur1.egress_router;
+              } /* receive */
+            /* else, cache failed */
+            /* disabled */ 
+            }
+            else{
+            /* send border router query to determine which routers are BGP routers in the domain. */
+            send bgp_routers_query{
+                ip_infop->nodes[index].domain_id, self
+            } to ip_infop->BGPlayer;
+                 
+            receive(bgp_routers_reply br){
+                message unicast_route best;
+                for(i = 0; i < br.num_brouter; i++){
+                   send unicast_route_query{
+                        my_id, br.brouters[i], self
+                   } to ip_infop->RIPlayer[cur_domain];
+                          
+                receive(unicast_route ur){
+                   if (i == 0)
+                        best = ur;
+                   else if(ur.cost<best.cost)
+                         best = ur;
+                 }
+                }
+
+ 		ip_infop->nodes[index].route_cache = best;
+                ip_infop->nodes[index].cache_misses++;
+                nexthop = best.nexthop;
+                erouter = best.egress_router;
+            }
+           }
+          }   /* DONE */
+   	    /* find outgoing link */
+            if(ip_infop->nodes[index].route_cache.cost!=16){
+            for (i = 0; i < ip_infop->nodes[index].num_of_interfaces; i++)
+                if(ip_infop->nodes[index].links[i].dest == nexthop)
+                    {
+                        n_id = i;
+                        break;
+                    }     
+          
+            if(i==ip_infop->nodes[index].num_of_interfaces)
+                {
+                    numPacketsDropped++;
+                    send report_dropped{
+                        2, my_id
+                          } to stat;
+                    return;
+                }
+		
+            } /* added by mengqiu on Aug 23. */
+            else { numPacketsDropped++;
+                   send report_dropped{
+                        2, my_id
+                   } to stat;
+                  return;
+             }
+       	    /* For EF packets, update the Egress router struct  and if
+             * next hop is in different domain update the neighbor data struct */
+
+	    if ((iphdr.ip_tos >> 2) == DS_EF) 
+		{
+		    if(ip_infop->nodes[index].domain_id != ip_infop->nodes[index].links[n_id].ndom_id && ip_infop->nodes[index].links[n_id].ndom_id != RS && ip_infop->nodes[index].links[n_id].ndom_id != B)
+			{
+			    ip_infop->nodes[index].neighbor[n_id].packet_num ++;
+			    ip_infop->nodes[index].neighbor[n_id].byte_num += iphdr.ip_len;
+			    ip_infop->nodes[index].neighbor[n_id].fbyte_num += iphdr.ip_len;
+			}
+				
+		    if (erouter != -1) 
+			{
+			    ip_infop->nodes[index].nbyte_num +=iphdr.ip_len;
+
+			    if(ip_infop->nodes[index].egress[erouter].l_id == -1)
+				ip_infop->nodes[index].egress[erouter].l_id = n_id;
+				
+			    ip_infop->nodes[index].egress[erouter].active = 1;
+			    ip_infop->nodes[index].egress[erouter].packet_num++;
+			    ip_infop->nodes[index].egress[erouter].byte_num += iphdr.ip_len;
+			    ip_infop->nodes[index].egress[erouter].fbyte_num += iphdr.ip_len;
+			    tinterval = simclock() - ip_infop->nodes[index].egress[erouter].last_meas;
+			    
+			    /* Calculate the instanteneous rate towards the egress,
+			     * using the CSFQ method
+			     */
+				
+			    /* Packet inter-arrival interval */
+			    ftinterval = simclock() - ip_infop->nodes[index].egress[erouter].avg_meas_tstamp;
+			    
+			    min_interval = (TU_SEC*iphdr.ip_len*8)/ip_infop->nodes[index].links[n_id].bw;
+
+			    if(min_interval==0) 
+				{
+				    min_interval = 1.0;
+				}
+				
+			    if(ftinterval < min_interval)
+				ftinterval = min_interval;
+
+			    cur_meas = (TU_SEC *iphdr.ip_len* 8) / ftinterval;
+			    exp_const = -(double)ftinterval/(KAPPA*TU_SEC);
+
+			    ip_infop->nodes[index].egress[erouter].avg_intra_rate = (1-exp(exp_const))*(cur_meas)+exp(exp_const)*ip_infop->nodes[index].egress[erouter].avg_intra_rate;
+			    
+			    ip_infop->nodes[index].links[n_id].avg_intra_rate = (1-exp(exp_const))*(cur_meas)+exp(exp_const)*ip_infop->nodes[index].links[n_id].avg_intra_rate;
+					
+			    ip_infop->nodes[index].egress[erouter].avg_meas_tstamp = simclock();
+
+			    /* Calculate the instanteneous rate towards the next hop,
+			     * using the CSFQ method
+			     */
+
+			    ip_infop->nodes[index].links[n_id].packet_num++;
+			    ip_infop->nodes[index].links[n_id].byte_num += iphdr.ip_len;
+				
+			    /* Packet inter-arrival interval */
+			    ftinterval = simclock() - ip_infop->nodes[index].links[n_id].avg_meas_tstamp;
+
+			    min_interval = (TU_SEC*iphdr.ip_len*8)/ip_infop->nodes[index].links[n_id].bw;
+
+			    if(min_interval==0) 
+				{
+				    min_interval = 1.0;
+				}
+				
+			    if(ftinterval < min_interval)
+				ftinterval = min_interval;
+
+			    cur_meas = (TU_SEC *iphdr.ip_len* 8) / ftinterval;
+			    exp_const = -(double)ftinterval/(KAPPA*TU_SEC);
+
+			    ip_infop->nodes[index].links[n_id].avg_intra_rate = (1-exp(exp_const))*(cur_meas)+exp(exp_const)*ip_infop->nodes[index].links[n_id].avg_intra_rate;
+					
+			    ip_infop->nodes[index].links[n_id].avg_meas_tstamp = simclock();
+			    
+			    /* Update the long range upper bound of traffic sent towards this
+			     * neighbor */
+				
+			    if(ip_infop->nodes[index].meas_type == TIME_WINDOW) 
+				{
+				    cur_rate = ip_infop->nodes[index].links[n_id].cur_rate;
+
+				    if(!cur_rate) 
+					{
+					    /* We have no previous measurement */
+					    cur_rate = ip_infop->nodes[index].links[n_id].avg_intra_rate;
+					}
+
+				    ip_infop->nodes[index].links[n_id].t_interval--;
+				    
+				    if(!ip_infop->nodes[index].links[n_id].t_interval) 
+					{
+					    ip_infop->nodes[index].links[n_id].t_interval = T_INTERVAL;
+					    cur_rate = 0;
+					}
+
+				    if(ip_infop->nodes[index].links[n_id].avg_intra_rate > cur_rate)
+					cur_rate = ip_infop->nodes[index].links[n_id].avg_intra_rate;
+
+				    ip_infop->nodes[index].links[n_id].cur_rate = cur_rate;
+				    ip_infop->nodes[index].links[n_id].last_update = simclock();
+				}
+
+			    /* Update the long range upper bound of traffic sent towards this
+			     * egress */
+				
+			    if(ip_infop->nodes[index].meas_type == TIME_WINDOW) 
+				{
+				    cur_rate = ip_infop->nodes[index].egress[erouter].cur_rate;
+
+				    if(!cur_rate) 
+					{
+					    /* We have no previous measurement */
+					    cur_rate = ip_infop->nodes[index].egress[erouter].avg_intra_rate;
+					}
+
+				    ip_infop->nodes[index].egress[erouter].t_interval--;
+				    
+				    if((!ip_infop->nodes[index].egress[erouter].t_interval) || (ftinterval > 0.1*INTRA_PATH_INTERVAL)) 
+					{
+					    ip_infop->nodes[index].egress[erouter].t_interval =	T_INTERVAL;
+					    cur_rate = 0;
+					}
+
+				    if(ip_infop->nodes[index].egress[erouter].avg_intra_rate > cur_rate)
+					cur_rate = ip_infop->nodes[index].egress[erouter].avg_intra_rate;
+				    
+				    ip_infop->nodes[index].egress[erouter].cur_rate = cur_rate;
+				}
+
+			    if(ip_infop->trace_level & DIFF_TRACE)
+				if (tinterval > INTRA_MEAS_INTERVAL) 
+				    {
+					meas = (double)(TU_SEC*ip_infop->nodes[index].egress[erouter].fbyte_num*8)/(double)tinterval;
+					ip_infop->nodes[index].egress[erouter].last_meas = NOW;
+					ip_infop->nodes[index].egress[erouter].fbyte_num = 0;
+				    }
+
+			} /* if, update egress router */
+		} /* DS_EF */
+        
+#ifdef TUNNEL
+	    if (ip_infop->nodes[infex].route_cache.flags == ROUTE_TUNNEL) 
+		{ /* Tunnel Interface */
+		    outer_ip.ip_dst = nexthop;
+		    outer_ip.ip_src = my_id;
+		    outer_ip.ip_p = IPPROTO_IPIP;
+		    outer_ip.ip_ttl = TTL_MAX;
+		    outer_ip.ip_v = IPVERSION;
+		    outer_ip.ip_hl = sizeof(struct ip)/4;
+		    outer_ip.ip_len = sizeof(struct ip) + iphdr.ip_len;
+          
+		    if (size+sizeof(struct ip) >= MAX_PKT) 
+			{
+			    printf("%.4f|Node: %3ld| Cannot encapsulate packet too big!\n",NOW, my_id);
+			    return;
+			}
+          
+		    memcpy(new_payload, (char *)&iphdr, sizeof(struct ip));
+		    memcpy((new_payload +sizeof(struct ip)), payload, size);
+		    
+		    new_size = iphdr.ip_len;
+
+		    if(ip_infop->trace_level & PACKET_TRACE)
+			fprintf(ip_infop->out,"%.4f|Node: %3ld| Encap pkt to %u, COA: %u, next_hop: %u\n",NOW, my_id, iphdr.ip_dst, nexthop,ip_infop->nodes[index].route_cache.out_if);
+				
+		    if(enqueue_packet(ip_infop,my_id,ip_infop->nodes[index].route_cache.out_if,outer_ip,new_payload,new_size, index, -1, stat))
+			{ 
+			    numPacketsDropped++;
+			    send report_dropped{
+				2,my_id
+				  } to stat;
+			}
+		
+		} /* tunnel iface */
+	    else 
+		{
+#endif /* TUNNEL */
+		    res = enqueue_packet(ip_infop,my_id,nexthop,iphdr, payload,size, index, n_id, stat);
+		    if(res) 
+			{
+			    numPacketsDropped++;
+			    send report_dropped{
+				2,my_id
+				  } to stat;
+			}
+#ifdef TUNNEL
+		}
+#endif
+	} /* unicast packet */
+    else 
+	{
+		
+	    /* send query for list of  outgoing interfaces */
+	    send multicast_route_query{ 
+		my_id, iphdr.ip_src, destination, self 
+		  } to ip_infop->MultiRouted;
+
+	    receive (multicast_route mr1)
+	      {
+		  int NumInterf = mr1.num_interface;
+		  for (i = 0; i < NumInterf; i++)
+		      {
+			  nexthop = mr1.out_interface[i];
+			  if (nexthop == my_id)
+			      {
+				  /* local receiver */
+				  submit_packet(ip_infop, my_id, lasthop,iphdr,	payload, size);
+				  return;
+			      }
+			  res =enqueue_packet(ip_infop,my_id,nexthop,iphdr,payload,size,index, -1, stat);
+			  if(res)
+			      {
+				  numPacketsDropped++;
+				  send report_dropped{
+				      2,my_id
+					} to stat;
+			      }
+		      } /* for, list of outgoing interfaces */
+	      } /* receive multicast_query */
+	} /* multicast packet */
+} /* forward_packet() */
+
+int McastAddress(ADDRESS addr)
+{
+    if ((addr & 0xe0000000) == 0xe0000000)
+	return TRUE;
+    return FALSE; 
+}
+
+int DropPacket(int success_rate) 
+{
+    int   retval;
+  
+    retval = lrand48();
+    retval = retval % 100;
+    retval++;
+  
+    if    (retval > success_rate)
+	{
+	    return TRUE;
+	}
+
+    return FALSE;
+}
+
+int init_queues(struct rou_node node, iplayer_info *ip_infop)
+{
+    int i,j;
+  
+    i = find_node(ip_infop, node.node_id);
+	
+    if (i != -1) 
+	{
+	    ip_infop->nodes[i].num_of_interfaces = node.numofinterfaces;
+	    for (j=0; j < node.numofinterfaces; j ++) 
+		{
+		    ip_infop->nodes[i].links[j].dest = node.destinations[j].dest;
+		    ip_infop->nodes[i].neighbor[j].eaddr = node.destinations[j].dest;
+		    ip_infop->nodes[i].links[j].bw = node.destinations[j].bw;
+		    ip_infop->nodes[i].links[j].max_qsize = node.destinations[j].quesize;
+		    ip_infop->nodes[i].links[j].max_pqsize = node.destinations[j].pquesize;
+		    
+		    if(node.destinations[j].quetype == RED) 
+			{
+			    int pkttime;
+			    fprintf(stderr, "Adding RED link %d->%d\n",	ip_infop->nodes[i].node_id,ip_infop->nodes[i].links[j].dest);
+			    ip_infop->nodes[i].links[j].que_type = RED;
+			    pkttime = (REDPKTSIZE *8 * TU_SEC)/ip_infop->nodes[i].links[j].bw;
+			    red_alloc(&(ip_infop->nodes[i].links[j]), 0, 0,node.destinations[j].min_thres,node.destinations[j].max_thres, pkttime, node.destinations[j].quesize);
+			}	
+
+		    if(node.destinations[j].quetype == NRED) 
+			{
+			    fprintf(stderr, "Adding NRED link %d->%d\n",ip_infop->nodes[i].node_id,ip_infop->nodes[i].links[j].dest);
+			    ip_infop->nodes[i].links[j].que_type = NRED;
+			    nred_init(&(ip_infop->nodes[i].links[j]),node.destinations[j].min_thres,node.destinations[j].max_thres,node.destinations[j].quesize, i, j);
+			}
+				
+		    ip_infop->nodes[i].links[j].delay =	node.destinations[j].delay * TU_MSEC;
+		    ip_infop->nodes[i].links[j].ndom_id = node.destinations[j].domain;
+			
+		    if(!(ip_infop->nodes[i].links[j].buffer = malloc(ip_infop->nodes[i].links[j].max_qsize*sizeof(packet)))) 
+			{
+			    fprintf(stderr, "Not enough memory to create link queue\n");
+			    exit(-1);
+			}
+		
+		    if(!(ip_infop->nodes[i].links[j].prio_buffer=malloc(ip_infop->nodes[i].links[j].max_pqsize*sizeof(packet))))
+			{
+			    fprintf(stderr, "Not enough memory to create prio link queue\n");
+			    exit(-1);
+			}
+
+		    if(!(ip_infop->nodes[i].links[j].cur_pkt=malloc(sizeof(packet)))) 
+			{
+			    fprintf(stderr, "Not enough memory to allocate for cur_pkt \n");
+			    exit(-1);
+			}
+		  
+		    ip_infop->nodes[i].links[j].head = 0;
+		    ip_infop->nodes[i].links[j].tail = 0;
+		    ip_infop->nodes[i].links[j].qsize = 0;
+		    ip_infop->nodes[i].links[j].pqsize = 0;
+		    ip_infop->nodes[i].links[j].isize = 0;
+		    ip_infop->nodes[i].links[j].phead = 0;
+		    ip_infop->nodes[i].links[j].ptail = 0;
+		    ip_infop->nodes[i].links[j].avg_intra_rate =0;
+		    ip_infop->nodes[i].links[j].cur_rate = 0;
+		    ip_infop->nodes[i].links[j].t_interval = T_INTERVAL;
+		    ip_infop->nodes[i].links[j].avg_meas_tstamp =0;
+		    ip_infop->nodes[i].links[j].cur_tbf_rate_limit = INIT_RATE;
+		    ip_infop->nodes[i].links[j].tbf_last_pkt_t = (clocktype) 0;
+		    ip_infop->nodes[i].links[j].tbf_n_tok = 0;
+		    ip_infop->nodes[i].links[j].itbf_rate_limit = EF_PERCENT*node.destinations[j].bw;
+		    ip_infop->nodes[i].links[j].itbf_last_pkt_t = (clocktype) 0;
+		    ip_infop->nodes[i].links[j].itbf_n_tok = 0;
+		    ip_infop->nodes[i].links[j].status = INACTIVE;
+		    ip_infop->nodes[i].links[j].blocked = 0;
+		    ip_infop->nodes[i].links[j].num_of_flows = 0;
+		    ip_infop->nodes[i].links[j].packet_num = 0;
+		    ip_infop->nodes[i].links[j].byte_num = 0;
+#ifdef TUNNEL	
+		    ip_infop->nodes[i].links[j].sbuffer_full = 0;
+#endif
+		} /* for, j */
+	} /* if */
+    else
+	return (-1);
+	
+    return 0;
+} /* init_queues() */
+
+/*
+ * Function to start or stop a queue. Also used to adjust policer rate
+ */
+
+void queue_update (iplayer_info *ip_infop, ADDRESS my_id, ADDRESS dest,char operation, char new_flow, char node_type, long rate, ename requester)
+{
+    int index, clid, j;
+    float tx_delay;
+    packet pkt;
+
+    index = clid = 0;
+	
+    /* search for local node */
+    index = find_node(ip_infop, my_id);
+
+    if (index == -1) 
+	{
+	    fprintf(stderr,"%.4f|Node: %3d|Queue could not be started. Exiting...\n",NOW, my_id);
+	    return;
+	}
+
+    if (node_type == END_NODE) 
+	{
+	    clid = 0;
+	}
+    else 
+	{
+	    /* search for right outgoing interface */
+	    
+	    for (j = 0; j < ip_infop->nodes[index].num_of_interfaces; j++)
+		if (ip_infop->nodes[index].links[j].dest == dest) 
+		    {
+			clid = j;
+			break;
+		    }
+	    
+	    if (j == ip_infop->nodes[index].num_of_interfaces) 
+		{
+		    fprintf(stderr, "%.4f|Node: %3d|Queue:%d not found. exiting...\n",NOW, my_id, dest);
+		    return;
+		}
+	}
+
+    switch(operation) 
+	{
+	case(STOP):
+	    if (!ip_infop->nodes[index].links[clid].blocked) 
+		{
+		    ip_infop->nodes[index].links[clid].num_of_flows--;
+		    if(!ip_infop->nodes[index].links[clid].num_of_flows) 
+			{
+			    ip_infop->nodes[index].links[clid].cur_tbf_rate_limit = INIT_RATE;
+			}
+		}
+	    break;
+	case(START):
+	    if (ip_infop->nodes[index].links[clid].blocked) 
+		{
+		    ip_infop->nodes[index].links[clid].blocked = 0;
+		    if (ip_infop->nodes[index].links[clid].qsize) 
+			{
+			    ip_infop->nodes[index].links[clid].status = ACTIVE;
+			    pkt = ip_infop->nodes[index].links[clid].buffer[ip_infop->nodes[index].links[clid].head];
+			    tx_delay = (((float)(pkt.ip_header.ip_len*8.0))/((float)ip_infop->nodes[index].links[clid].bw))*TU_SEC;
+			    if (node_type == END_NODE)
+				send tx_timer{
+				my_id, ip_infop->nodes[index].links[clid].dest, index, clid,-1
+				  } to self after floor(tx_delay);
+			    else 
+				send tx_timer {
+				      my_id, dest, index, clid, -1
+					} to self after floor(tx_delay);
+			}
+		}
+	    break;
+	case(TB_SET):
+	    if(rate < EF_PERCENT*ip_infop->nodes[index].links[clid].bw) 
+		{
+		    /* Send positive reply */
+		    ip_infop->nodes[index].links[clid].cur_tbf_rate_limit = rate;
+		    send update_queue_response {
+			ACCEPT,ip_infop->nodes[index].links[clid].cur_tbf_rate_limit
+			  } to requester;
+		} 
+	    else 
+		{
+		    /* Send negative reply */
+		    send update_queue_response {
+			REJECT, ip_infop->nodes[index].links[clid].cur_tbf_rate_limit
+			  } to requester;
+		}
+	    break;
+	case(TB_ADD):
+	    if(new_flow) 
+		{
+		    ip_infop->nodes[index].links[clid].num_of_flows++;
+		}
+		
+	    if (ip_infop->nodes[index].links[clid].cur_tbf_rate_limit + rate < EF_PERCENT*ip_infop->nodes[index].links[clid].bw) 
+		{
+		    ip_infop->nodes[index].links[clid].cur_tbf_rate_limit += rate;
+		    send update_queue_response {
+			ACCEPT,ip_infop->nodes[index].links[clid].cur_tbf_rate_limit
+			  } to requester;
+		} 
+	    else 
+		{
+		    send update_queue_response {
+			REJECT, ip_infop->nodes[index].links[clid].cur_tbf_rate_limit
+			  } to requester;
+		}
+	    break;
+	case (ITB_ADD):
+	    ip_infop->nodes[index].links[clid].itbf_rate_limit += rate;
+	    break;
+	default:
+	    fprintf(stderr,"SHOULD NOT GET HERE! switch statement in queue_update()\n");
+	    exit(-1);
+	} /* switch */
+} /* queue_update() */
+
+/*
+ * enqueue_packet()
+ *
+ * Takes a packet and if there is enough space (and enough tokens for EF
+ * packets) it puts it to the BE of EF queue depending on the value of
+ * the DS field. If the queue is inactive it sends a tx_timer message to
+ * schedule the transmission of the packet after its tx_delay
+ * Returns 0 on success, -1 when a packet is tail dropped and -2 when a
+ * packet is dropped due to token underflow.
+ *
+ */
+
+int enqueue_packet(iplayer_info *ip_infop,  ADDRESS my_id, ADDRESS dest, struct ip iphdr, char payload[MAX_PKT],int size, int node_id, int arg_link_id, ename stat) 
+{
+    int j, max_qsize, max_pqsize;
+    packet pkt;
+    float bw;
+    char ipp;
+    char ds_field = 0;
+    unsigned long time_delta;
+    char in_ipp;
+    double bits, bytes;
+    int egress = 0;
+    int red, avg, tracep, link_id;
+
+    link_id = 0;
+
+    /* find if we need to trace this packet */
+
+    if(!ip_infop->nodes[node_id].filter_num)
+	tracep = 0;
+    else
+	tracep = trace_packet(ip_infop->nodes[node_id], iphdr, payload, size);
+
+    /* if we were not given a link id, we find it ourselves */
+    
+    if (arg_link_id == -1) 
+	{
+	    for (j = 0; j < MAX_INTERFACE_NUM; j++)
+		if (ip_infop->nodes[node_id].links[j].dest == dest) 
+		    {
+			link_id = j;
+			break;
+		    }
+
+	    if (j == ip_infop->nodes[node_id].num_of_interfaces) 
+		{
+		    fprintf(stderr,"%.4f|Node: %3d|Queuing of pkt failed (que not found).bye!...\n",NOW, my_id);
+		    exit(-1);
+		}
+	} 
+    else
+	link_id = arg_link_id;
+
+    /* Find the maximum queue sizes */
+    max_qsize = ip_infop->nodes[node_id].links[link_id].max_qsize;
+    max_pqsize = ip_infop->nodes[node_id].links[link_id].max_pqsize;
+    
+    /* Find out the DSCP from the IP header */
+    ipp = iphdr.ip_p;
+    ds_field = iphdr.ip_tos & 0xfc;
+    ds_field = ds_field >> 2;
+    
+    if (ds_field == DS_EF) 
+	{ /* EF packet */
+	    if (ip_infop->nodes[node_id].links[link_id].pqsize == max_pqsize) 
+		{
+		    /* prio queue full, drop packet */
+		    if(tracep) 
+			{
+			    print_packet(TAIL_DROP, iphdr, payload, size, my_id, dest, ip_infop->out);
+			}
+		    return (TAIL_DROP);
+		}
+
+	    /*  For border routers that connect to different domains service the
+	     * output queue not at link speed but at the shaping rate
+	     */
+	  
+	    if(ip_infop->nodes[node_id].domain_id != ip_infop->nodes[node_id].links[link_id].ndom_id && ip_infop->nodes[node_id].ntype == ROUTER_BORDER) 
+		{
+		    if(ip_infop->nodes[node_id].links[link_id].ndom_id != B && ip_infop->nodes[node_id].links[link_id].ndom_id != RS) 
+			{
+			    /* connects to a router on a different domain */
+			    bw = (float)ip_infop->nodes[node_id].links[link_id].cur_tbf_rate_limit;
+			    egress = 1;
+			} 
+		    else 
+			{
+			    bw = (float)ip_infop->nodes[node_id].links[link_id].bw;
+			}
+		} /* border_router */
+	    else
+		bw = (float)ip_infop->nodes[node_id].links[link_id].bw;
+		
+	    /* Update num of tokens  */
+	    if(!egress) 
+		{
+		    time_delta = simclock() - ip_infop->nodes[node_id].links[link_id].tbf_last_pkt_t;	
+		    bits = (time_delta *bw)/TU_SEC;
+		    bytes = bits / 8;
+		    ip_infop->nodes[node_id].links[link_id].tbf_n_tok += bytes;
+		    ip_infop->nodes[node_id].links[link_id].tbf_last_pkt_t = simclock();
+
+		    if (ip_infop->nodes[node_id].links[link_id].tbf_n_tok > MAX_BKT_SIZE)
+			ip_infop->nodes[node_id].links[link_id].tbf_n_tok = MAX_BKT_SIZE;
+
+		    if ( iphdr.ip_len> ip_infop->nodes[node_id].links[link_id].tbf_n_tok && iphdr.seqnum>1) 
+			{
+			    /* when there are not enought tokens we do not reduce tokens to zero */
+			    if(tracep)
+				print_packet(RATE_DROP, iphdr, payload, size, my_id, dest,ip_infop->out);
+			    send alloc_overrun{my_id, dest} to ip_infop->rreq_entity;
+			    return RATE_DROP;
+			}
+		    else 
+			ip_infop->nodes[node_id].links[link_id].tbf_n_tok -= iphdr.ip_len;
+		} /* if(!egress) */
+      
+	    pkt.ip_header = iphdr;
+	    bcopy(payload, pkt.payload, size);
+	    pkt.size = size; 
+	    pkt.sender_id = my_id;
+	    pkt.recver_id = dest;
+	    
+	    ip_infop->nodes[node_id].links[link_id].prio_buffer[ip_infop->nodes[node_id].links[link_id].ptail] = pkt;
+	    ip_infop->nodes[node_id].links[link_id].ptail = (ip_infop->nodes[node_id].links[link_id].ptail + 1) % max_pqsize;
+	    ip_infop->nodes[node_id].links[link_id].pqsize++;
+	    
+	    if(tracep) 
+		{
+		    print_packet(ENQUE, iphdr, payload, size, my_id, dest, ip_infop->out);
+		    print_queue(ENQUE, my_id, ip_infop->nodes[node_id].links[link_id],ds_field, ip_infop->out);
+		}
+			
+	    if (!ip_infop->nodes[node_id].links[link_id].blocked) 
+		{
+		    if (ip_infop->nodes[node_id].links[link_id].status != ACTIVE) 
+			{				
+			    /* idle link */
+			    ip_infop->nodes[node_id].links[link_id].status = ACTIVE;
+			    ip_infop->nodes[node_id].links[link_id].next_pkt_type = EF_PKT;
+			    dl_transmit_packet(ip_infop, my_id, dest, node_id, link_id, tracep, stat);
+				
+			} 	  
+		}
+	    if(pkt.ip_header.seqnum>0 && pkt.ip_header.seqnum<seqnum)
+		{
+		    send queue_packet{2,my_id,ENQUEUE} to stat;
+		    numPacketsQueued++;
+		}
+	    return 0;
+	}	/* if, EF packet */
+
+#ifdef TUNNEL
+    if (ipp == IPPROTO_IPIP)
+	in_ipp = payload[9]; /* protocol of inner IP packet */
+
+    if ((ip_infop->nodes[node_id].links[link_id].blocked) &&(ipp == IPPROTO_RSVP || ipp == IPPROTO_ROUTE || ipp == IPPROTO_RSVP_ROUTE || ipp == IPPROTO_RSVP_TUN_ROUTE || (ipp == IPPROTO_IPIP &&  (in_ipp == IPPROTO_ROUTE || in_ipp == IPPROTO_RSVP)))) 
+	{
+	    pkt.ip_header = iphdr;
+	    bcopy(payload, pkt.payload, size);
+	    pkt.size = size; 
+	    pkt.sender_id = my_id;
+	    pkt.recver_id = dest;
+	    
+	    if (ip_infop->nodes[node_id].links[link_id].sbuffer_full) 
+		{
+		    return TAIL_DROP;
+		}
+      
+	    ip_infop->nodes[node_id].links[link_id].special_buffer = pkt;
+	    ip_infop->nodes[node_id].links[link_id].sbuffer_full = 1;
+	    
+	    ip_infop->nodes[node_id].links[link_id].status = ACTIVE;
+	    ip_infop->nodes[node_id].links[link_id].next_pkt_type = EF_PKT;
+
+	    dl_transmit_packet(ip_infop, my_id, dest, node_id, link_id, tracep, stat);
+
+	    if (pkt.ip_header.seqnum>0 && pkt.ip_header.seqnum<seqnum)
+		{
+		    send queue_packet{
+			2,my_id,ENQUEUE
+			  } to stat;
+		    numPacketsQueued++;
+		}
+	    return 0;
+	}
+#endif /* TUNNEL */
+
+    if(ip_infop->nodes[node_id].links[link_id].que_type == RED) 
+	{
+	    red = red_addq(&(ip_infop->nodes[node_id].links[link_id]), iphdr, &avg);
+
+	    if(red < 0) 
+		{
+			if(tracep) 
+			    {
+				print_packet(RED_DROP, iphdr, payload, size, my_id, dest, ip_infop->out);
+			    }
+			return (RED_DROP); /* red drop */
+		} /* red < 0 */
+	} 
+    else if(ip_infop->nodes[node_id].links[link_id].que_type == NRED) 
+	{
+	    red = nred_enque(&(ip_infop->nodes[node_id].links[link_id]), iphdr, &avg);
+	    if(red < 0) 
+		{
+		    if(tracep) 
+			{
+			    print_packet(RED_DROP, iphdr, payload, size, my_id, dest, ip_infop->out);
+			}
+		    return (RED_DROP); /* red drop */
+		} /* red < 0 */
+	} 
+    else 	if (ip_infop->nodes[node_id].links[link_id].qsize == max_qsize) 
+	{
+	    /* queue full, drop packet */
+	    if(tracep) 
+		{
+		    print_packet(TAIL_DROP, iphdr, payload, size, my_id, dest, ip_infop->out);
+		}
+	    return (TAIL_DROP);
+	}
+
+    pkt.ip_header = iphdr;
+    bcopy(payload, pkt.payload, size);
+    pkt.size = size; 
+    pkt.sender_id = my_id;
+    pkt.recver_id = dest;
+    
+    ip_infop->nodes[node_id].links[link_id].buffer[ip_infop->nodes[node_id].links[link_id].tail] = pkt;
+    ip_infop->nodes[node_id].links[link_id].tail = (ip_infop->nodes[node_id].links[link_id].tail + 1) % max_qsize;
+    ip_infop->nodes[node_id].links[link_id].qsize++;
+
+    if(tracep) 
+	{
+	    print_packet(ENQUE, iphdr, payload, size, my_id, dest, ip_infop->out);
+	    print_queue(ENQUE, my_id, ip_infop->nodes[node_id].links[link_id],ds_field,ip_infop->out);
+	}
+	
+    if (!ip_infop->nodes[node_id].links[link_id].blocked) 
+	{
+	    if (ip_infop->nodes[node_id].links[link_id].status != ACTIVE) 
+		{
+		    /* link was idle */
+		    ip_infop->nodes[node_id].links[link_id].status = ACTIVE;
+		    ip_infop->nodes[node_id].links[link_id].next_pkt_type = BE_PKT;
+		    dl_transmit_packet(ip_infop, my_id, dest, node_id, link_id, tracep, stat);
+		}     
+	}
+    send queue_packet{
+	2,my_id, ENQUEUE
+	  } to stat;
+    numPacketsQueued++;
+    return 0;
+} /* enqueue_packet() */
+
+#ifdef TUNNEL
+void process_reroute_packet(char *payload, int size, ADDRESS local_id, CHANNEL_NODE *nodep)
+{
+    message ReRouteMsg rr_msg;
+    int i,num;
+  
+    memcpy((char *)&(rr_msg.ha),(char *)&(payload[sizeof(MessageType)]), 3*sizeof(ADDRESS));
+    if (rr_msg.fa == local_id) 
+	{ /* This is the FA */
+	    for (i = 0; i < MAX_NODE_PER_ENTITY; i++)
+		if (nodep[i].node_id == local_id) 
+		    {
+			num = nodep[i].num_of_interfaces;
+			nodep[i].links[num].dest = rr_msg.mh;
+			nodep[i].links[num].head = 0;
+			nodep[i].links[num].tail = 0;
+			nodep[i].links[num].qsize = 0;
+			nodep[i].links[num].bw = LINK_BW;
+			nodep[i].links[num].delay = PROP_DELAY;
+			nodep[i].links[num].status = INACTIVE;
+			nodep[i].links[num].blocked = 1;
+			nodep[i].num_of_interfaces++;
+			break;
+		    }
+	} 
+    else if (rr_msg.mh == local_id) 
+	{ /* This is the MH */
+	    for (i = 0; i < MAX_NODE_PER_ENTITY; i++)
+		if (nodep[i].node_id == local_id) 
+		    {
+			num = nodep[i].num_of_interfaces;
+			nodep[i].links[num].dest = rr_msg.fa;
+			nodep[i].links[num].head = 0;
+			nodep[i].links[num].tail = 0;
+			nodep[i].links[num].qsize = 0;
+			nodep[i].links[num].bw = LINK_BW;
+			nodep[i].links[num].delay = PROP_DELAY;
+			nodep[i].links[num].status = INACTIVE;
+			nodep[i].links[num].blocked = 1;
+			nodep[i].num_of_interfaces++;
+			break;
+		    }
+	}
+}
+
+#endif
+
+/*
+ * Returns 0 if packet is allowed to enqueue
+ * or -1 if the packet has to be early dropped or
+ * -2 if this is a forced drop
+ *
+ */
+
+int red_addq(rlink *linkp, struct ip iphdr, int *ret_avg)
+{
+    int avg,droptype;
+    int n;
+    red_t* rp;
+    int qlen, qlimit;
+    
+    qlen = linkp->qsize;
+    qlimit = linkp->qlimit;
+
+    rp = (red_t *)&(linkp->rstats);
+    
+    avg = rp->red_avg;
+    
+    /*
+     * if we were idle, we pretend that n packets arrived during
+     * the idle period.
+     */
+    if (rp->red_idle) 
+	{
+	    int t;
+	    rp->red_idle = 0;
+	    t = (simclock() - rp->red_last)/TU_SEC;
+	    if (t > 60) 
+		{
+		    /*
+		     * being idle for more than 1 minute, set avg to zero.
+		     * this prevents t from overflow.
+		     */ 
+		    avg = 0;
+		}
+	    else 
+		{
+		    t = (simclock()-rp->red_last);
+		    n = t / rp->red_pkttime - 1;
+
+		    /* the following line does (avg = (1 - Wq)^n * avg) */
+		    if (n > 0)
+			avg = (avg >> FP_SHIFT) * pow_w(rp->red_wtab, n);
+		}
+	}
+
+    /* run estimator. (note: avg is scaled by WEIGHT in fixed-point) */
+    avg += (qlen << FP_SHIFT) - (avg >> rp->red_wshift);
+    rp->red_avg = avg;		/* save the new value */
+
+    /*
+     * red_count keeps a tally of arriving traffic that has not
+     * been dropped.
+     */
+    rp->red_count++;
+    
+    /* see if we drop early */
+    droptype = DTYPE_NODROP;
+    if (avg >= rp->red_thmin_s && qlen > 1) 
+	{
+	    if (avg >= rp->red_thmax_s) 
+		{
+		    /* avg >= th_max: forced drop */
+		    droptype = DTYPE_FORCED;
+		}
+	    else if (rp->red_old == 0) 
+		{
+		    /* first exceeds th_min */
+		    rp->red_count = 1;
+		    rp->red_old = 1;
+		}	
+	    else if (drop_early((avg - rp->red_thmin_s) >> rp->red_wshift, rp->red_probd, rp->red_count)) 
+		{
+		    /* drop by red */
+		    droptype = DTYPE_EARLY;
+		}
+	} 
+    else 
+	{
+	    /* avg < th_min */
+	    rp->red_old = 0;
+	}	
+
+    *ret_avg = avg;
+	
+    /*
+     * if the queue length hits the hard limit, it's a forced drop.
+     */
+    if (droptype == DTYPE_NODROP && qlen >= qlimit)
+	droptype = DTYPE_FORCED;
+
+    if (droptype != DTYPE_NODROP) 
+	{
+	    if (droptype == DTYPE_EARLY) 
+		{	
+		    /* drop the incoming packet */
+		    rp->red_stats.drop_unforced++;
+		}
+	    else 
+		{
+		    /* forced drop, select a victim packet in the queue. */
+#ifdef RED_RANDOM_DROP
+		    m = _getq_random(q);
+#endif
+		    rp->red_stats.drop_forced++;
+		}
+	    rp->red_stats.drop_packets++;
+	    rp->red_stats.drop_bytes += iphdr.ip_len;
+	    rp->red_count = 0;
+	    return (-2);
+	}
+    return 0;
+}
+
+int pow_w(struct wtab *w, int n)
+{
+    int	i, bit;
+    int	val;
+  
+    if (n >= w->w_param_max)
+	return (0);
+
+    val = 1 << FP_SHIFT;
+    if (n <= 0)
+	return (val);
+  
+    bit = 1;
+    i = 0;
+    while (n) 
+	{
+	    if (n & bit) 
+		{
+		    val = (val * w->w_tab[i]) >> FP_SHIFT;
+		    n &= ~bit;
+		}
+	    i++;
+	    bit <<=  1;
+	}
+    return (val);
+} /* pow_w() */
+
+
+/*
+ * early-drop probability is calculated as follows:
+ *   prob = p_max * (avg - th_min) / (th_max - th_min)
+ *   prob_a = prob / (2 - count*prob)
+ *	    = (avg-th_min) / (2*(th_max-th_min)*inv_p_max - count*(avg-th_min))
+ * here prob_a increases as successive undrop count increases.
+ * (prob_a starts from prob/2, becomes prob when (count == (1 / prob)),
+ * becomes 1 when (count >= (2 / probe))).
+ */
+int drop_early(int fp_len, int fp_probd, int count)
+/* fp_len	(avg - TH_MIN) in fixed-point */
+/* fp_probd	/* (2 * (TH_MAX-TH_MIN) / pmax) in fixed-point */
+/* int count	/* how many successive undropped packets */
+{
+    int d;		/* denominator of drop-probability */
+    
+    d = fp_probd - count * fp_len;
+    if (d <= 0)
+	/* count exceeds the hard limit: drop or mark */
+	return (1);
+
+    /*
+     * now the range of d is [1..600] in fixed-point. (when
+     * th_max-th_min=10 and p_max=1/30)
+     * drop probability = (avg - TH_MIN) / d
+     */
+
+    if ((rand() % d) < fp_len) 
+	{
+	    /* drop or mark */
+	    return (1);
+	}
+	/* no drop/mark */
+    return (0);
+}
+
+/*
+ * NRED support, adapted from original NRED code in ns-2
+ */
+
+void nred_init(rlink *linkp, int min_thres, int max_thres, int maxq, int node_id, int link_id)
+{
+    red_t *rp;
+    
+    rp = (red_t *)&(linkp->rstats);
+    linkp->qlimit = maxq;
+    
+    if (min_thres == 0)
+	rp->red_thmin = TH_MIN;
+    else
+	rp->red_thmin = min_thres;
+    if (max_thres == 0)
+	rp->red_thmax = TH_MAX;
+    else
+	rp->red_thmax = max_thres;
+    
+    rp->pktdrop_ctr_ = 0;
+    rp->cntr_init_ = 0;
+    rp->total_drops_ = 0;
+    rp->last_total_ = 0;
+    rp->dgain_ = 0.0625;
+    rp->cgain_ = 0.75;
+    rp->gain = 0.008;
+    rp->cancel_thresh_ = 0.0;
+    rp->sampling_interval_ = NRED_SAMPLING_INTERVAL * TU_SEC;
+    rp->drop_interval_ = 0;
+    rp->drop_ceiling_ = 128;
+
+    send nred_timer{
+	node_id, link_id
+	  } to self after linkp->rstats.sampling_interval_; 
+}
+/*
+ * red support routines
+ */
+
+void red_alloc(rlink *linkp, int weight, int inv_pmax, int th_min, int th_max, int pkttime, int maxquesize)
+{
+    red_t 	*rp;
+    int	w, i;
+    int	npkts_per_sec;
+    
+    rp = (red_t *)&(linkp->rstats);
+    
+    rp->red_avg = 0;
+    rp->red_idle = 1;
+    linkp->qlimit = maxquesize;
+    
+    if (weight == 0)
+	rp->red_weight = W_WEIGHT;
+    else
+	rp->red_weight = weight;
+    if (inv_pmax == 0)
+	rp->red_inv_pmax = INV_P_MAX;
+    else
+	rp->red_inv_pmax = inv_pmax;
+    if (th_min == 0)
+	rp->red_thmin = TH_MIN;
+    else
+	rp->red_thmin = th_min;
+    if (th_max == 0)
+	rp->red_thmax = TH_MAX;
+    else
+	rp->red_thmax = th_max;
+    
+    if (pkttime == 0)
+	/* default packet time: 1000 bytes / 10Mbps * 8 * 1000000 */
+	rp->red_pkttime = 8; /* in TUs */
+    else 
+	rp->red_pkttime = pkttime;
+    
+    if (weight == 0) 
+	{
+	    /* when the link is very slow, adjust red parameters */
+	    npkts_per_sec = TU_SEC / rp->red_pkttime;
+	    if (npkts_per_sec < 50) 
+		{
+		    /* up to about 400Kbps */
+		    rp->red_weight = W_WEIGHT_2;
+		}
+	    else if (npkts_per_sec < 300) 
+		{
+		    /* up to about 2.4Mbps */
+		    rp->red_weight = W_WEIGHT_1;
+		}	
+	}
+
+    /* calculate wshift.  weight must be power of 2 */
+    w = rp->red_weight;
+    for (i = 0; w > 1; i++)
+	w = w >> 1;
+    rp->red_wshift = i;
+    w = 1 << rp->red_wshift;
+    if (w != rp->red_weight) 
+	{
+	    printf("invalid weight value %d for red! use %d\n", rp->red_weight, w);
+	    rp->red_weight = w;
+	}
+	
+    /*
+     * thmin_s and thmax_s are scaled versions of th_min and th_max
+     * to be compared with avg.
+     */
+    rp->red_thmin_s = rp->red_thmin << (rp->red_wshift + FP_SHIFT);
+    rp->red_thmax_s = rp->red_thmax << (rp->red_wshift + FP_SHIFT);
+    
+    /*
+     * precompute probability demoninator
+     *  probd = (2 * (TH_MAX-TH_MIN) / pmax) in fixed-point
+     */
+    rp->red_probd = (2 * (rp->red_thmax - rp->red_thmin) * rp->red_inv_pmax) << FP_SHIFT;
+    
+    /* allocate weight table */
+    rp->red_wtab = wtab_alloc(rp->red_weight);
+
+    rp->red_last = simclock();
+} /*red_alloc() */
+
+
+struct wtab *
+wtab_alloc(int weight)
+{
+    struct wtab *w;
+    int i;
+	
+    w =(struct wtab *)malloc(sizeof(struct wtab));
+    if (w == NULL) 
+	{
+	    fprintf(stderr, "wtab_alloc: malloc failed!\n");
+	    exit(-1);
+	}
+  
+    bzero(w, sizeof(struct wtab));
+    w->w_weight = weight;
+	
+    /* initialize the weight table */
+    w->w_tab[0] = ((weight - 1) << FP_SHIFT) / weight;
+    for (i = 1; i < 32; i++) 
+	{
+	    w->w_tab[i] = (w->w_tab[i-1] * w->w_tab[i-1]) >> FP_SHIFT;
+	    if (w->w_tab[i] == 0 && w->w_param_max == 0)
+		w->w_param_max = 1 << i;
+	}	
+    return (w);
+} /*wtab_alloc() */	
+
+int trace_packet(CHANNEL_NODE node, struct ip iphdr, char *payload, int size)
+{
+    return 1;
+}
+
+/*
+ * this function tries to give output in a way similar to the ns output
+ * so that nam can animate our trace file
+ */
+
+void print_packet(int action, struct ip iphdr, char *payload, int size, int hsrc, int hdst, FILE *out) {
+    
+    char actionchar;
+    char protostr[5];
+    char outputline[80];
+    char outputline2[80];
+    char destination[10];
+    float time;
+    int flow, sport, dport, seq, ident, type;
+    struct tcpiphdr ti;
+
+    /* Initialization */
+	
+    time = simclock() / (float)TU_SEC;
+    flow = seq = ident = type = 0;
+	
+    switch(action) 
+	{
+	case ENQUE:
+	    actionchar = '+';
+	    break;
+	case DEQUE:
+	    actionchar = '-';
+	    break;
+	case RECEIVE:
+	    actionchar = 'r';
+	    break;
+	case TAIL_DROP:
+	    actionchar = 'd';
+	    break;
+	case RED_DROP:
+	    actionchar = 'R';
+	    break;
+	case RATE_DROP:
+	    actionchar = 'd';
+	    break;
+	default:
+	    fprintf(stderr, "Unknown print command: %d\n",action);
+	    actionchar = 'X';
+	} /* switch() */
+
+    switch(iphdr.ip_p) 
+	{
+	case IPPROTO_TCP:
+	    memcpy((void *)&ti, (void *)&iphdr, sizeof(struct ipovly));
+	    memcpy((void *)&(ti.ti_t), payload, sizeof(struct tcphdr));
+	    type = ti.ti_flags;
+	    sport = ti.ti_sport;
+	    dport = ti.ti_dport;
+	    seq = ti.ti_seq;
+	    ident = seq/ti.ti_len;
+	    
+	    if (type & TH_ACK) 
+		strcpy(protostr, "tcp");
+	    else
+		strcpy(protostr, "tcp");
+	    break;
+	case IPPROTO_UDP:
+	    strcpy(protostr, "udp");
+	    break;
+	case IPPROTO_RSVP:
+	    strcpy(protostr, "rsvp");
+	    break;
+	case IPPROTO_INDRA:
+	    strcpy(protostr, "indra");
+	    break;
+	default:
+	    fprintf(stderr, "unknown IPPROTO: %d\n", iphdr.ip_p);
+	    return;
+	}	
+	if (action == TAIL_DROP || action == RED_DROP || action == RATE_DROP) 
+	    {
+		/* A.T I added this to get more information about dropped packets   * 
+		/* the -r tag shows what the receiver for that packet is, it is not *
+		 * currently used by nam */
+		if(strlen(outputline) + strlen(destination) <= 79)
+		    strcat(outputline, destination);
+	    }
+	fprintf(out, "%s\n", outputline);
+
+	if(action == DEQUE) 
+	    {
+		actionchar = 'h';
+		fprintf(out, "%s", outputline2);
+	    }
+} /* print_packet(); */
+
+void print_queue(char action, ADDRESS src, rlink link, char ds_field, FILE *out) 
+{
+    
+    char actionstring[3];
+    char outputline[80];
+    char redstats[10];
+    ADDRESS dest;
+    int queue_size;
+    float time;
+    
+    time = simclock() / (float)TU_SEC;
+    
+    dest = link.dest;
+    queue_size = -1;
+    
+    switch(ds_field) 
+	{
+	case DS_EF:
+	    queue_size = link.pqsize;
+	    break;
+	case DS_BE:
+	    queue_size = link.qsize;
+	    break;
+	default:
+	    fprintf(stderr, "print_que(): Unknown DS field:%d\n",ds_field);
+	}
+		
+    switch(action) 
+	{
+	case ENQUE:
+	    strcpy(actionstring, "+Q");
+	    break;
+	case DEQUE:
+	    strcpy(actionstring, "-Q");
+	    break;
+	default:
+	    fprintf(stderr, "Unknowm print_queue action:%d\n",action);
+	}	
+
+    if(link.que_type == RED && ds_field == DS_BE) 
+	{
+	    /* get RED statistics */
+	}
+    else
+	sprintf(redstats, "%s", "");
+    fprintf(out, "%s", outputline);
+} /* print_queue() */
+
+/*****************************************************************************
+ *
+ * Initialize the IP layer data structures
+ *
+ ****************************************************************************/
+
+void initialize_ip_layer(iplayer_info *ip_infop) 
+{
+    int findex, fnum, top_over_tag, index, i, j, k;
+    int NumPartition, NumNodes, Domainnum, cur_domain;
+    int node_count;
+
+    /* Initialization */
+    
+    Domainnum = 0;
+    top_over_tag = 0;
+    node_count = ip_infop->node_count;
+
+    for(i = 0;i < MAX_NODE_PER_ENTITY; i++)
+	ip_infop->nodes[i].node_id = -1;
+	
+    while(!top_over_tag) 
+	{
+	    receive( node_to_create tmp_node )
+	      {
+		  /* initialize node table */
+		  if(insert_node(ip_infop->nodes,tmp_node.node_id, tmp_node.domain_id, tmp_node.node_type, ip_infop) == -1) 
+		      {
+			  printf("Failed to insert new node id: %d\n", tmp_node.node_id);
+			  exit(-1);
+		      }
+		  node_count++;
+	      }	
+	    or receive (filter_add fd) 
+	      {
+		  findex = find_node(ip_infop, fd.node);
+		  
+		  if( findex == -1) 
+		      {
+			  fprintf(stderr,"Could not add filt %d,%d to %d, proto:%d node not found\n",fd.node, fd.src, fd.dst, fd.proto);
+			  exit(-1);
+		      }
+
+		  fnum = ip_infop->nodes[findex].filter_num;
+		  if(fnum < MAX_FILTERS) 
+		      {
+			  ip_infop->nodes[findex].NodeFilters[fnum].src = fd.src;
+			  ip_infop->nodes[findex].NodeFilters[fnum].dst = fd.dst;
+			  ip_infop->nodes[findex].NodeFilters[fnum].proto = fd.proto;
+			  ip_infop->nodes[findex].filter_num++;
+		      } 
+		  else 
+		      {
+			  fprintf(stderr,"Could not add filt %d,%d to %d, proto:%d too many filters\n",fd.node, fd.src, fd.dst, fd.proto);
+		      }	
+	      } 
+	    or receive ( top_over to1 )
+	      {
+		  top_over_tag = 1;
+	      }
+	} /* while */
+
+    ip_infop->node_count = node_count;
+
+    if ( node_count >  MAX_NODE_PER_ENTITY ) 
+	{
+	    printf("CHANNEL %d: Can't simulate %d nodes in this partition\n", ip_infop->idnum, ip_infop->node_count);
+	    exit( -1 );
+	}
+    /* receive other entities  from driver */
+    
+    top_over_tag = 0;
+    while(!top_over_tag) 
+	{
+	    receive(local_entity le1)
+	      {
+		  switch (le1.proto_id)
+		      {
+		      case IPPROTO_INDRA:
+			  ip_infop->rreq_entity = le1.entity_name;
+			  break;
+		      case IPPROTO_DVMRP: /* multicast routing protocol */
+			  ip_infop->MultiRouted = le1.entity_name;
+			  /* for now multicast and unicast are handled by the
+			   * same entity */
+			  ip_infop->UniRouted = le1.entity_name;
+			  break;
+		      case IPPROTO_RIP:
+                          ip_infop->RIPlayer[Domainnum] = le1.entity_name;
+                          Domainnum=Domainnum+1;
+                          break;
+		      case IPPROTO_RSVP: /* rsvp */
+			  index = find_node(ip_infop, le1.node_id);
+			  ip_infop->nodes[index].rsvp = le1.entity_name;
+			  break;
+		      case IPPROTO_TCP: 
+			  ip_infop->tcp_entity = le1.entity_name;
+  		      case IPPROTO_BGP:
+                          ip_infop->BGPlayer = le1.entity_name;
+		      }
+	      } 
+	    or receive( top_over to1 )
+	      {
+		  top_over_tag = 1;
+	      }
+	} /* while () */
+
+    /* receive the ids of the rest of the channel entities */
+    
+    receive (remote_entity re1)
+      {
+	  NumPartition = re1.partition_num;
+	  NumNodes = re1.node_num;
+	  for (i = 0; i < NumPartition; i++)
+	      ip_infop->channel[i] = re1.entity_name[i];
+	  for (i = 0; i < NumNodes; i++)
+	      ip_infop->NodeMap[i] = re1.node_map[i];
+      }
+
+    /* receive enames of all BBs (one for every domain) */
+    
+    receive (BBentity bb1) 
+      {
+	  Domainnum = bb1.domainnum;
+	  for (i=0; i < Domainnum; i++)
+	      ip_infop->BandBroker[i] = bb1.BBent[i];
+      }
+
+
+    /* Learn about topology by asking the routing protocol */
+
+    send topology_request{
+	self
+	  } to ip_infop->UniRouted;
+    
+    receive (topology_reply tp) 
+      {
+	  for (i = 0; i < tp.numofnodes; i++) 
+	      {
+		  if(init_queues(tp.topol_nodes[i], ip_infop)) 
+		      {
+			  printf("Error in reading topology... exiting\n");
+			  exit(-1);
+		      }	   
+	      }
+      }
+        
+    send ready {} to ip_infop->creator;
+    
+    receive (start_sim ssmsg);
+    
+    /* Send Border Router Information to Bandwidth Brokers */
+
+    if(Domainnum) 
+	{
+	    for(j=0; j < MAX_NODE_PER_ENTITY; j++) 
+		{
+		    if(ip_infop->nodes[j].node_id != -1) 
+			{
+			    cur_domain = ip_infop->nodes[j].domain_id;
+			    for(k =0; k < ip_infop->nodes[j].num_of_interfaces; k++) 
+				{
+				    if((ip_infop->nodes[j].domain_id != ip_infop->nodes[j].links[k].ndom_id) && ip_infop->nodes[j].ntype == ROUTER_BORDER) 
+					{
+					    if(ip_infop->nodes[j].links[k].ndom_id != B && ip_infop->nodes[j].links[k].ndom_id != RS) 
+						{
+						    /* connects to a router on a different domain */
+						    send as_topology{
+							NET, ip_infop->nodes[j].node_id, ip_infop->rreq_entity, ip_infop->nodes[j].domain_id,ip_infop->nodes[j].links[k].ndom_id, ip_infop->nodes[j].links[k].dest, ip_infop->nodes[j].links[k].bw
+							  } to ip_infop->BandBroker[ip_infop->nodes[j].domain_id];
+						    
+						    /* For Border routers set input and output rates
+						     * for EF traffic initially to INIT_RATE 
+						     */
+						    ip_infop->nodes[j].links[k].cur_tbf_rate_limit = INIT_RATE;
+						    ip_infop->nodes[j].links[k].itbf_rate_limit = INIT_RATE;
+						    continue;
+						}
+					    else if(ip_infop->nodes[j].links[k].ndom_id == RS)
+						{
+						    /* connects to an end node */
+						    send as_topology{
+							FIRST_HOP, ip_infop->nodes[j].node_id, ip_infop->rreq_entity,ip_infop->nodes[j].domain_id, ip_infop->nodes[j].links[k].ndom_id, ip_infop->nodes[j].links[k].dest,ip_infop->nodes[j].links[k].bw
+							  } to ip_infop->BandBroker[ip_infop->nodes[j].domain_id];
+						    continue;
+						}	
+					    else    /* link to BB */
+						continue;
+					} /* if */
+				} /* for, k */
+			} /* if node exists */
+		} /* for, j */
+	} /* if, Domainnum */
+} /* initialize_ip_layer() */
+
+
+/*****************************************************************************
+ *                                                                           *
+ * The following two functions implement a very simple data link layer       *
+ * protocol where packets leave the queue (are transmitted) after time equal *
+ * to the packet's trasmission delay and once they leave the queue are       *
+ * delivered to the other side of the point-to-point link after time equal   *
+ * to the link's propagation delay.                                          *
+ *                                                                           *
+ * The idea is that one can replace dl_transmit_packet() and                 *
+ * dl_deliver_packet()                                                       *
+ * to implement any data link layer protocol                                 *
+ ****************************************************************************/
+
+/*
+ *
+ * This function implements sending a packet from the top of the queue
+ * according to a specific data link layer protocol. For now we only have
+ * a wired link with a certain capacity and propagation delay
+ *
+ */
+
+void dl_transmit_packet(iplayer_info *ip_infop,  ADDRESS my_id, ADDRESS dest, int node_id, int link_id, int tr, ename stat) 
+{
+    packet pkt;
+    float bw;
+    float tx_delay;
+    int max_qsize, max_pqsize;
+    int tracep = 1;
+    
+    /* Decide whether to trace packet deque */
+    if(!ip_infop->nodes[node_id].filter_num)
+	tracep = 0;
+    
+    /* Find the maximum queue sizes */
+    max_qsize = ip_infop->nodes[node_id].links[link_id].max_qsize;
+    max_pqsize = ip_infop->nodes[node_id].links[link_id].max_pqsize;
+
+    /* For border routers that connect to different domains service the
+     * output queue not at link speed but at the shaping rate
+     */
+	  
+    if(ip_infop->nodes[node_id].domain_id != (ip_infop->nodes[node_id].links[link_id].ndom_id) && ip_infop->nodes[node_id].ntype == ROUTER_BORDER) 
+	{
+	    if(ip_infop->nodes[node_id].links[link_id].ndom_id != RS && ip_infop->nodes[node_id].links[link_id].ndom_id != B) 
+		{
+		    /* connects to a router on a different domain */
+		    bw = (float)ip_infop->nodes[node_id].links[link_id].cur_tbf_rate_limit;
+		} 
+	    else 
+		{
+		    bw = (float)ip_infop->nodes[node_id].links[link_id].bw;
+		}
+	} /* border_router */
+    else
+	bw = (float)ip_infop->nodes[node_id].links[link_id].bw;
+
+    if(ip_infop->nodes[node_id].links[link_id].next_pkt_type == EF_PKT)
+	pkt = ip_infop->nodes[node_id].links[link_id].prio_buffer[ip_infop->nodes[node_id].links[link_id].phead];
+    else
+	pkt = ip_infop->nodes[node_id].links[link_id].buffer[ip_infop->nodes[node_id].links[link_id].head];
+    
+    /* Copy packet in the transmit buffer */
+	
+    bcopy((packet *)&pkt,(packet *)ip_infop->nodes[node_id].links[link_id].cur_pkt,sizeof(packet));
+
+    /* If priority queue non empty send packet from priority queue */
+	
+    if(ip_infop->nodes[node_id].links[link_id].next_pkt_type == EF_PKT) 
+	{
+	    ip_infop->nodes[node_id].links[link_id].phead = (ip_infop->nodes[node_id].links[link_id].phead +1) % max_pqsize;
+	    
+	    /* decrease the size of priority queue */
+	    ip_infop->nodes[node_id].links[link_id].pqsize--;
+	} 
+    else 
+	{ 
+	    /* Shrink the best-effort queue by one and increase
+	     * the queue head by one
+	     */
+
+	    ip_infop->nodes[node_id].links[link_id].head = (ip_infop->nodes[node_id].links[link_id].head +1) % max_qsize;
+	    
+	    /* decrease size of BE queue */
+	    ip_infop->nodes[node_id].links[link_id].qsize--;
+	}
+
+    /* Print queue size */
+    if(tracep) 
+	{
+	    if (ip_infop->nodes[node_id].links[link_id].next_pkt_type == EF_PKT) 
+		{
+		    print_queue(DEQUE, my_id, ip_infop->nodes[node_id].links[link_id], DS_EF, ip_infop->out);
+		} 
+	    else 
+		{
+		    print_queue(DEQUE, my_id, ip_infop->nodes[node_id].links[link_id],DS_BE, ip_infop->out);
+		}
+	}
+
+
+    /* Transmit the packet after the appropriate tx time */
+	
+    tx_delay = ((float)(pkt.ip_header.ip_len*8.0) / bw) * TU_SEC;
+	
+    send tx_timer {
+	my_id, dest, node_id, link_id, tr
+	  } to self after floor(tx_delay);
+    if(my_id!=pkt.ip_header.ip_src)
+	send report_sent{
+	   2,my_id
+	     } to stat;
+} /* dl_transmit_packet() */
+
+
+/*
+ * Sends packet to the peer node after propagation delay and schedules
+ * the transmission of the next packet
+ */
+
+void dl_deliver_packet(iplayer_info *ip_infop,  ADDRESS my_id, ADDRESS dest,int node_id, int link_id, int tr, ename stat) 
+{
+    
+    packet pkt;
+    bcopy((packet *)ip_infop->nodes[node_id].links[link_id].cur_pkt,(packet *)&pkt, sizeof(packet));
+	
+    /* deliver packet to peer after propagation delay */
+	
+    send channel_packet{ 
+	my_id, dest, pkt.ip_header, pkt.payload, pkt.size 
+	  } to ip_infop->channel[ip_infop->NodeMap[dest]] after ip_infop->nodes[node_id].links[link_id].delay;
+    
+    if(tr) 	
+	{
+	    print_packet(DEQUE, pkt.ip_header, pkt.payload, pkt.size,ip_infop->nodes[node_id].node_id, ip_infop->nodes[node_id].links[link_id].dest, ip_infop->out);
+	}
+    
+    if (ip_infop->nodes[node_id].links[link_id].qsize == 0 && ip_infop->nodes[node_id].links[link_id].pqsize == 0 ) 
+	{
+	    ip_infop->nodes[node_id].links[link_id].status = INACTIVE;
+	    if(ip_infop->nodes[node_id].links[link_id].que_type == RED) 
+		{
+		    if(ip_infop->nodes[node_id].links[link_id].rstats.red_idle == 0) 
+			{
+			    ip_infop->nodes[node_id].links[link_id].rstats.red_idle = 1;
+			    ip_infop->nodes[node_id].links[link_id].rstats.red_last = simclock();
+			}
+		}
+	}
+    else if (ip_infop->nodes[node_id].links[link_id].pqsize) 
+	{
+	    /* schedule to send an EF packet */
+	    ip_infop->nodes[node_id].links[link_id].next_pkt_type = EF_PKT;
+	    dl_transmit_packet(ip_infop, my_id, dest, node_id, link_id, tr, stat);
+	}
+    else 
+	{
+	    /* schedule to send a BE packet */
+	    ip_infop->nodes[node_id].links[link_id].next_pkt_type = BE_PKT;
+	    dl_transmit_packet(ip_infop, my_id, dest, node_id, link_id, tr, stat);
+	}
+} /* dl_deliver_packet() */
+
+
+/****************************************************************************
+ *																																					*
+ * NRED Related functions																										*
+ * Adapted from original NRED code in ns-2																	*
+ *																																					*
+ ****************************************************************************/
+
+/*
+ * Enqueue a packet
+ * Returns 0 if packet is allowed to enqueue
+ * or -1 if the packet has to be early dropped or
+ * -2 if this is a forced drop
+ *
+ */
+
+int nred_enque(rlink *linkp, struct ip iphdr, int *ret_avg) 
+{
+    int qlen;
+    int qlim;
+    
+    /* For now we only use packets for all measurements, byte
+     * counting is not supported yet
+     */
+    qlen = linkp->qsize;
+    qlim = linkp->qlimit;
+    
+    if (qlen >= qlim) 
+	{
+	    return (-2);
+	} 
+    else if (linkp->rstats.pktdrop_ctr_	 && --(linkp->rstats.pktdrop_ctr_)==0) 
+	{
+	    linkp->rstats.total_drops_ ++;
+	    linkp->rstats.pktdrop_ctr_ = linkp->rstats.cntr_init_ ;
+	    return (-2);
+	} 
+    else 
+	{
+	    /* not a drop, enqueue packet */
+	    return 0;
+	}
+} /* nred_enque */
+
+void run_nred_estimator(iplayer_info *ip_infop, int node_id, int link_id) 
+{
+    rlink *linkp;
+    int qsize, counted, ctr;
+    double avg, gain, dif;
+    
+    linkp = &ip_infop->nodes[node_id].links[link_id];
+    qsize = linkp->qsize;
+    avg = linkp->rstats.avg;
+    gain = linkp->rstats.gain;
+    
+    if(qsize < avg)
+	gain = 1.0;
+    
+    dif = qsize - avg;
+    avg += gain * dif;
+    
+    linkp->rstats.avg = avg;
+    
+    if (linkp->rstats.cntr_init_) 
+	{
+	    /*
+	     * we were above threshhold (a drop is scheduled).  If we've
+	     * gone far enough below threshhold, cancel the drop.
+	     */
+	    if (avg <= linkp->rstats.cancel_thresh_) 
+		{
+		    linkp->rstats.cntr_init_ = 0;
+		    linkp->rstats.pktdrop_ctr_ = 0;
+		} 
+	    else if (linkp->rstats.pktdrop_ctr_ != 1) 
+		{
+		    /* if there were drops since the last time we ran
+		     * the estimator and the drops are 'close together',
+		     * update the average drop interval estimate.
+		     */
+		    int newdrops = linkp->rstats.total_drops_ - linkp->rstats.last_total_;
+		    if (newdrops) 
+			{
+			    linkp->rstats.last_total_ = linkp->rstats.total_drops_;
+			    if (linkp->rstats.cntr_init_ < linkp->rstats.drop_ceiling_) 
+				{
+				    while (--newdrops >= 0)
+					linkp->rstats.drop_interval_ += linkp->rstats.dgain_ * (linkp->rstats.cntr_init_ - linkp->rstats.drop_interval_);
+				}	
+			}
+		    /*
+		     * re-compute the drop cntr based on the average
+		     * queue size.
+		     */
+		    counted = linkp->rstats.cntr_init_ - linkp->rstats.pktdrop_ctr_;
+		    ctr = control_law(linkp, avg);
+
+		    /*
+		     * if the counter is going down, constrain it by
+		     * the recent average drop interval
+		     */
+		    if (ctr <= linkp->rstats.drop_ceiling_)
+			ctr += (int)(linkp->rstats.cgain_ * (linkp->rstats.drop_interval_ - (double)(ctr)));
+
+		    linkp->rstats.cntr_init_ = ctr;
+		    ctr -= counted;
+		    if (ctr <= 0)
+			ctr = 1;
+		    linkp->rstats.pktdrop_ctr_ = ctr;
+		}
+	} 
+    else if (avg > linkp->rstats.red_thmin) 
+	{
+	    /*
+	     * we just crossed the threshhold from below - drop a packet.
+	     */
+	    linkp->rstats.cntr_init_ = control_law(linkp, avg);
+	    linkp->rstats.pktdrop_ctr_ = 1;
+	}
+
+    /* Schedule to run the estimator again after sampling interval */
+    send nred_timer{
+	node_id, link_id
+	  } to self after linkp->rstats.sampling_interval_; 	
+} /* run_nred_estimator() */
+
+int control_law(rlink *linkp, double qsize)
+{
+    unsigned short rand_seed[3];
+    double range = linkp->rstats.red_thmax - linkp->rstats.red_thmin;
+    double x = range;
+    int drop_ctr;
+    
+    rand_seed[0] = rand_seed[1] = rand_seed[2] = linkp->dest;
+    if (qsize <= linkp->rstats.red_thmin)
+	x *= 16.;
+    else
+	x /= qsize - linkp->rstats.red_thmin;
+    if (x > 16.*range)
+	x = 16.*range;
+    
+    drop_ctr = (int)(x*x);
+    
+    if (x > 2.)
+	drop_ctr += (expo(x,rand_seed) - x);
+    
+    return (drop_ctr);
+}
+
+int insert_node(CHANNEL_NODE *nodep, ADDRESS nid, int domid, int ntype,iplayer_info *ip_infop) 
+{
+    int index, i;
+    
+    index = hashf(nid);
+    
+    if(nodep[index].node_id != -1)
+	return (-1);
+    
+    nodep[index].node_id = nid;
+    nodep[index].domain_id = domid;
+    nodep[index].ntype = ntype;
+    nodep[index].num_of_border_routers = 0;
+    nodep[index].meas_type = ip_infop->meas_type;
+    nodep[index].filter_num = 0;
+    nodep[index].route_cache.destination = -1;
+    nodep[index].cache_hits = nodep[index].cache_misses = 0;
+    nodep[index].nbyte_num = 0;
+    
+    for (i = 0; i < MAX_NODE_NUMBER; i++) 
+	{
+	    nodep[index].egress[i].packet_num = nodep[index].egress[i].byte_num = nodep[index].egress[i].fbyte_num = nodep[index].egress[i].active = nodep[index].egress[i].real = 0;
+	    
+	    nodep[index].egress[i].last_meas = (clocktype) 0;
+	    nodep[index].egress[i].eaddr = -1;
+	    nodep[index].egress[i].cur_rate = 0;
+	    nodep[index].egress[i].l_id = -1;
+	    nodep[index].egress[i].t_interval = T_INTERVAL;
+	}	
+    nodep[index].active_egress_num = 0;
+    nodep[index].nactive_egress_num = 0;
+    
+    for (i = 0; i < MAX_INTERFACE_NUM; i++) 
+	{
+	    nodep[index].neighbor[i].packet_num = nodep[index].neighbor[i].byte_num = nodep[index].neighbor[i].fbyte_num = 0;
+	    nodep[index].neighbor[i].last_meas = (clocktype) 0;
+	    nodep[index].neighbor[i].cur_rate = 0;
+	}
+    return 0;
+} /* insert_node() */
+
+
+int hashf(int session_id) 
+{
+    return (session_id%MAX_NODE_PER_ENTITY);
+}
+
+
+/*
+ * Returns the table index where a node resides or -1 if node does not exist
+ */
+
+int find_node(iplayer_info *ip_infop, int node_id) 
+{
+    int index;
+    
+    index = hashf(node_id);
+
+    if(ip_infop->nodes[index].node_id == node_id)
+	return index;
+    else
+	return (-1);
+}
+
+void process_percent(iplayer_info *ip_infop, int type, ADDRESS ingress, ename req_entity)
+{
+    int nindex;
+    int brd_num;
+    long nbyte_num;
+    message ingress_resp iresp;
+    int i;
+    
+    nindex = find_node(ip_infop, ingress);
+    
+    if(nindex == -1) 
+	{
+	    fprintf(stderr, "process_percent: could not find ingress %d\n",ingress);
+	    exit(-1);
+	}
+
+    switch (type) 
+	{
+	case INIT:
+	    break;
+	case PER:
+	    if(ip_infop->nodes[nindex].num_of_border_routers == 0) 
+		{
+		    iresp.brd_num = 0;
+		} 
+	    else 
+		{
+		    nbyte_num = ip_infop->nodes[nindex].nbyte_num;
+		    brd_num = 0;
+
+		    for(i = 0; i < MAX_NODE_NUMBER; i++) 
+			{
+			    if(ip_infop->nodes[nindex].egress[i].byte_num && ip_infop->nodes[nindex].egress[i].real) 
+				{
+				    iresp.egrper[brd_num].egress = i;
+				    iresp.egrper[brd_num].percent = (float)ip_infop->nodes[nindex].egress[i].byte_num/ (float)nbyte_num;
+				    brd_num++;
+				    ip_infop->nodes[nindex].egress[i].byte_num = 0;
+				}
+			}
+		    iresp.brd_num = brd_num;
+		    ip_infop->nodes[nindex].nbyte_num = 0;
+		}
+	    break;
+	default:
+	    fprintf(stderr, "process_percent(): unknown request type %d\n",type);
+	} /* switch */
+		
+    send iresp to req_entity;
+	
+} /* process_percent() */
+
+void process_rate_req(iplayer_info *ip_infop,ADDRESS src, ADDRESS dst, ename req_entity)
+{
+    int nindex, lindex;
+    int j;
+    float fp_rate;
+    clocktype last_update;
+    
+    nindex = find_node(ip_infop, src);
+    
+    if(nindex == -1) 
+	{
+	    fprintf(stderr, "process_rate_req: could not find node %d\n",src);
+	    exit(-1);
+	}
+
+    for (j = 0; j < MAX_INTERFACE_NUM; j++)
+	if (ip_infop->nodes[nindex].links[j].dest == dst) 
+	    {
+		lindex = j;
+		break;
+	    }
+
+    if (j == ip_infop->nodes[nindex].num_of_interfaces) 
+	{
+	    fprintf(stderr,"%.4f|Node: %3d|Could not find link %d\n",NOW, src, dst);
+	    exit(-1);
+	}
+
+    fp_rate = ip_infop->nodes[nindex].links[lindex].cur_rate;
+    last_update = ip_infop->nodes[nindex].links[lindex].last_update;
+
+    if((simclock() - last_update) > 2*INTRA_ALLOC_INTERVAL) 
+	{
+	    fprintf(stderr, "Node: %d Dest: %d Rate 0\n",ip_infop->nodes[nindex].node_id,ip_infop->nodes[nindex].links[lindex].dest);
+	    fp_rate = 0;
+	}
+
+    send rate_resp{
+	fp_rate
+	  } to req_entity;
+
+} /* process_rate_req() */
+
+void process_nquery(iplayer_info *ip_infop, ename req, ADDRESS naddr) 
+{
+    int nindex, i;
+    message nquery_reply rep;
+    int replies;
+    
+    replies = 0;
+    
+    nindex = find_node(ip_infop, naddr);
+    
+    if(nindex ==-1) 
+	{
+	    fprintf(stderr, "process_nquery(): could not find node %d\n", naddr);
+	    exit(-1);
+	}
+
+    rep.total_out_rate = 0;
+	
+    for (i = 0; i< ip_infop->nodes[nindex].num_of_interfaces; i++) 
+	{
+	    if(ip_infop->nodes[nindex].domain_id != ip_infop->nodes[nindex].links[i].ndom_id && ip_infop->nodes[nindex].links[i].ndom_id != RS && ip_infop->nodes[nindex].links[i].ndom_id != B) 
+		{
+		    rep.ntraffic[replies].naddr = ip_infop->nodes[nindex].links[i].dest;
+		    if((simclock() - ip_infop->nodes[nindex].links[i].last_update) > 2*INTRA_MEAS_INTERVAL) 
+			{
+			    /* If the link has been quiet for a while gradually decrease the long range traffic estimate */
+			    ip_infop->nodes[nindex].links[i].cur_rate *= 0.7;
+			}
+			
+		    rep.ntraffic[replies].cur_rate = ip_infop->nodes[nindex].links[i].cur_rate;
+		    rep.total_out_rate += ip_infop->nodes[nindex].links[i].cur_rate;
+		    replies++;
+		}
+	}
+
+    rep.neighbor_num = replies;
+    send rep to req;
+} /* process_nquery() */

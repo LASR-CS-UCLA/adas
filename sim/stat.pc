@@ -1,0 +1,168 @@
+/* -*-  Mode:C++; c-basic-offset:2; tab-width:2; indent-tabs-mode:t -*- */
+
+#include "stat.h" 
+#include "dvmrp.h" 
+#include "messages.h" 
+#include <stdlib.h>
+
+/* Entity for gathering statistics about sent/received packets, drops and reasons for drops */
+int Find(struct Stat_entry_t* array, int size, int key)
+{
+    int i;
+    for(i=0;i<size;i++)
+	{
+	    if (array[i].node_id==key)
+		return i;
+	}	
+    return -1;
+}		
+
+void Print(struct Stat_entry_t st)
+{
+    printf("Node id: %d\n",st.node_id);
+    printf("Sent: %d\n",st.sent);
+    printf("Received: %d\n",st.received);
+    printf("Dropped: %d\n",st.dropped);
+    printf("TTLDropped: %d\n",st.ttldropped);
+    printf("Spam: %d\n",st.spam);
+    printf("\n");
+}	
+
+entity Statistics(ename driver)
+{
+    int i;
+    NODE_ENTRY nodes[MAX_NODE_PER_DOMAIN];
+    int  top_over_tag,node_count;
+    struct Stat_entry_t Node_stat[MAX_NODE_PER_DOMAIN];
+    int packetsSent=0;
+    int packetsReceived=0;
+    int packetsDropped=0;
+    int packetsTTLDropped=0;
+    int packetsSpamDropped=0;
+    
+    for (node_count = 0, top_over_tag = 0; top_over_tag == 0;)
+	{
+	    receive( node_to_create tmp_node )
+	      {
+		  /* initialize node table */
+		  nodes[node_count].node_id = tmp_node.node_id;
+		  nodes[node_count].domain_id = tmp_node.domain_id;
+		  nodes[node_count].node_type = tmp_node.node_type;
+		  Node_stat[node_count].node_id=tmp_node.node_id;
+		  node_count ++;
+	      } 
+	    or receive ( top_over to1 )
+	      {
+		  top_over_tag = 1;
+	      }
+	}
+	
+    receive(start_simulation ss);
+    
+    for(;;)
+	{
+            receive(unicast_domain_query udq)
+                {
+                   int i,j;
+                   i = Find(Node_stat,node_count,udq.source);
+                   j = Find(Node_stat,node_count,udq.destination);
+                   if(nodes[i].domain_id==nodes[j].domain_id)
+                         send unicast_domain_reply{1, nodes[i].domain_id} to udq.entity_name;
+                   else
+                         send unicast_domain_reply{2, nodes[i].domain_id} to udq.entity_name;
+                }
+		or
+	    receive (report_sent rs)
+	      {
+		  int index; 
+		  index=Find(Node_stat,node_count,rs.node_id);
+		  Node_stat[index].sent++;
+	      }
+	    or receive (queue_packet rs)
+	      {
+		  int index; 
+		  index=Find(Node_stat,node_count,rs.node_id);
+		  Node_stat[index].queued++;
+	      }
+	    or receive (report_ttldrop rs)
+	      {
+		  int index; 
+		  index=Find(Node_stat,node_count,rs.node_id);
+		  Node_stat[index].ttldropped++;
+	      }
+	    or receive (report_dropped rs)
+	      {
+		  int index; 
+		  index=Find(Node_stat,node_count,rs.node_id);
+		  Node_stat[index].dropped++;
+	      }
+	    or receive (report_spam rs)
+	      {
+		  int index; 
+		  index=Find(Node_stat,node_count,rs.node_id);
+		  Node_stat[index].spam++;
+	      }
+	    or receive (report_received rs)
+	      {
+		  int index; 
+		  index=Find(Node_stat,node_count,rs.node_id);
+		  Node_stat[index].received++;
+	      }
+	    or receive (end_statistics tt) 
+	      {
+		  int i;
+		  printf("***************** STATISTICS **********************\n"); 
+		  printf("** Senders: \n");
+		  for(i=0;i<node_count;i++)
+		      if(nodes[i].node_type==SENDER)
+			  {
+			      Print(Node_stat[i]);
+			      packetsSent+=Node_stat[i].sent;
+			  }
+		  printf("\n** Receivers:\n");
+		  for(i=0;i<node_count;i++)
+		      if(nodes[i].node_type==RECEIVER)
+			  {
+			      Print(Node_stat[i]);
+			      packetsReceived+=Node_stat[i].received;
+			  }
+		  printf("\n** Routers: \n");
+		  for(i=0;i<node_count;i++)
+			if(nodes[i].node_type==ROUTER)
+			    Print(Node_stat[i]);
+		  printf("\n** TCP_Senders:\n");
+		  for(i=0;i<node_count;i++)
+		      if(nodes[i].node_type==TCP_SENDER)
+			  {
+			      Print(Node_stat[i]);
+			      packetsSent+=Node_stat[i].sent;
+			  }
+		  printf("\n** TCP_Receivers: \n");
+		  for(i=0;i<node_count;i++)
+		      if(nodes[i].node_type==TCP_RECEIVER)
+			  {
+			      packetsReceived+=Node_stat[i].received;
+			      Print(Node_stat[i]);
+			  }
+		  printf("\n** BBs: \n");
+		  for(i=0;i<node_count;i++)
+		      if(nodes[i].node_type==BB)
+			  Print(Node_stat[i]);
+		  printf("\n*************** TOTAL STATISTICS *******************\n"); 
+		  for(i=0;i<node_count;i++)
+		      {
+			  packetsDropped+=Node_stat[i].dropped;
+			  packetsTTLDropped+=Node_stat[i].ttldropped;
+			  packetsSpamDropped+=Node_stat[i].spam;
+		      }		
+		  printf("Total sent: %d\n",packetsSent);
+		  printf("Total received: %d\n",packetsReceived);
+		  printf("Total dropped: %d\n",packetsDropped);
+		  printf("Total TTL dropped: %d\n",packetsTTLDropped);
+		  printf("Total spam dropped: %d\n",packetsSpamDropped);
+		  printf("\n*************** END STATISTICS *******************\n"); 
+
+	      }
+	}
+} /* Statistics */
+
