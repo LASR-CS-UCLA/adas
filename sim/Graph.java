@@ -344,7 +344,7 @@ TextListener, WindowListener, ComponentListener
   private void AddDomain(int howmany)
 	{
 	  int i;
-	  if (howmany == 1)
+	  if (howmany == 1 && my_panel.ndomains>0)
 		my_panel.ndomains++;
 	  else
 		my_panel.ndomains = howmany;

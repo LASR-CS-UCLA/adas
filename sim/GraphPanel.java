@@ -68,7 +68,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
   int nmcastgroups = 0;
 	String tracefile;
 
-  static int ndomains = 1;
+  static int ndomains = 0;
   int next_domain_num = 1;
   int cur_domain = 0;
 
