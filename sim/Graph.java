@@ -9,7 +9,7 @@ import java.io.*;
 
 ///////////////////////////////////////////////////////////////////////
 
-public class Graph extends JFrame implements ActionListener, ItemListener, TextListener, WindowListener
+public class Graph extends JFrame implements ActionListener, ItemListener, TextListener, WindowListener 
 {
 
   final public static int IROUTER=0, BROUTER=1;
@@ -31,7 +31,8 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
   Button ZoomIn, ZoomOut;
   GraphPanel my_panel;
   static int maxx=0, maxy=0;
-
+  int delay, step;
+  boolean simulate=false, nogui;
   public static int start = 0;
 
   // Reinsert the ScrollPane, but now to show multicast groups.
@@ -160,19 +161,12 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
 		south.add(noGUI);
     south.add(edgeCostCheckbox);
     south.add(stationaryTopologyCheckbox);
-    //south.add(Step1);
     south.add(StepN);
     south.add(step_choice);
 		south.add(new Label("Sec"));
 		south.add(ZoomIn);
 		south.add(ZoomOut);
 
-	//constrain(south, edgeCostCheckbox, 0, 1, 1, 1, 10, 0, 0, 0);
-    //constrain(south, stationaryTopologyCheckbox, 1, 1, 1, 1, 10, 0, 0, 0);
-    //constrain(south, new Label(" "), 2, 1, 1, 1, 10, 0, 0, 0);
-	//constrain(south, StepN, 3, 1, 1, 1, 10, 0, 0, 0);
-	//constrain(south, new Label("Display Step:"), 4, 1, 1, 1, 10, 0, 0, 0);
-	//constrain(south, step_choice, 5, 1, 1, 1, 10, 0, 0, 0);
 
     edgeCostCheckbox.addItemListener(this);
     stationaryTopologyCheckbox.addItemListener(this);
@@ -189,12 +183,6 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
 		},
 	  this);
     my_menubar.add(file_choices);
-
-    /*view_choices = makeMenu("View", new Object[] {
-                                             "-"
-					},
-					this);*/
-    //my_menubar.add(view_choices);
 
     create_choices = makeMenu("Create", new Object[] {
 		new MenuItem("Add UDP Sender",
@@ -234,7 +222,7 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
     my_menubar.add(change_choices);
 
     cost_choice = new TextField("1", 3);
-        message = new Label("???????????????????????????????????????????");
+        message = new Label("                                     ");
     // this is the longest action string, so put it to do correct pack!
     message.setForeground(Color.red);
 
@@ -263,6 +251,7 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
     message.setText("Add Interior Router");
 
     cost_choice.addTextListener(this);
+    
   } 
 
   // The following three functions were taken from "Java in a Nutshell"
@@ -473,9 +462,9 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
 				message.setText("Simulating...");
 				my_panel.createType = my_panel.NONE;
 		
-				int delay = Integer.parseInt(upcall_choice.getText());
-				int step = Integer.parseInt(step_choice.getText());
-				boolean nogui = noGUI.getState();
+				delay = Integer.parseInt(upcall_choice.getText());
+				step = Integer.parseInt(step_choice.getText());
+				nogui = noGUI.getState();
 
 				Node.on = true;
 
@@ -483,14 +472,13 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
 				// designed UpdateColors
 				for (int l = 0; l < my_panel.nnodes; l++)
 					my_panel.nodes[l].fixed = true;
-
 				start = Integer.parseInt(time.getText());
 				my_panel.simulation.SimulateNSteps(delay, step, nogui);
-
 				while(Integer.parseInt(time.getText()) - start < step)  {
 					my_panel.simulation.readTimeUpdate();
 				}
 				message.setText("Ready");
+
 			} else if(buttonName.equals("Zoom In")) {
 				System.out.println("Zooming In");
 				my_panel.zoom_in(my_panel.getGraphics());
@@ -502,7 +490,7 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
     }
 
     //my_panel.update(my_panel.getGraphics());
-    my_panel.repaint(); 
+    //my_panel.repaint(); 
   }
 
 

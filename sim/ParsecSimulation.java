@@ -183,6 +183,8 @@ class ParsecSimulation {
 		int mode = 0;
 		int x;
 		
+		graph.time.setText(""+time_now);
+
 		if (message_type == GraphPanel.TIME) {
 			if(batch == false) {
 				graph.time.setText(""+time_now);
@@ -192,48 +194,27 @@ class ParsecSimulation {
 				graph.batch_time = time_now;
 			return;
 		}
-
-		graph.time.setText(""+time_now);
+		else if (message_type == GraphPanel.DATA || message_type == GraphPanel.FAILED)
+		{
 		// compare with edges currently there:
 		for (x = 0; x < panel.nedges; x++) {
-			if (panel.edges[x].from == from && panel.edges[x].to == to) {
-				mode = 1;
+			if (( panel.edges[x].from == from && panel.edges[x].to == to) || (panel.edges[x].to == from && panel.edges[x].from == to))
 				break;
 			}
-			if (panel.edges[x].to == from && panel.edges[x].from == to) {
-				mode = 2;
-				break;
-			}
-		}
 	
-		if (mode == 0)
+		if ( x == panel.nedges)
 			return;
-
-		Color oldColor;
-                panel.edges[x].has_packet = true;
-                panel.edges[x].srcnode = srcnode;
-                panel.edges[x].fromnode = from;
-                panel.edges[x].tonode = to;
-		// I hate duplicating the code:
-		if (mode == 1) {
-			oldColor = panel.edges[x].from_color;
-			panel.edges[x].from_color = getColor(message_type);
-		}	else {
-			oldColor = panel.edges[x].to_color;
-			panel.edges[x].to_color = getColor(message_type);
+              	panel.edges[x].fromnode = from;
+             	panel.edges[x].tonode = to;
+		if (message_type == GraphPanel.DATA)
+		{
+                	panel.edges[x].has_packet = true;
+                	panel.edges[x].srcnode = srcnode;
 		}
-
-		panel.update();
-                //panel.edges[x].has_packet = false;
-		/*
-		for (int d = 0; d < 1000000; d++) ;	// busy wait...
-		
-		if (mode == 1)
-			panel.edges[x].from_color = oldColor;
 		else
-			panel.edges[x].to_color = oldColor;
-		panel.update();
-		*/
+			panel.edges[x].edge_color = Color.red;
+		}
+		panel.update();	
   } // UpdateColors()	
 
   private Color getColor(int message_type)

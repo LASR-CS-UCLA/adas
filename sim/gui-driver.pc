@@ -947,7 +947,7 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
 		      }
 	  
 		  if (!nogui && event.time_now - start < internal_steps)
-			  if(rep.type == DATA) 
+			  if(rep.type == DATA || rep.type==FAILED) 
 			      {
 			  	  rep.cost = simclock()/TU_SEC;
 				  write_data(sock, (char *)&rep, sizeof(Request));

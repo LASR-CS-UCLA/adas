@@ -8,7 +8,7 @@ import java.io.*;
 
 class GraphPanel extends Canvas implements Runnable {
  static Color colors[]={Color.red, Color.blue, Color.cyan, Color.green, Color.gray, Color.magenta, Color.orange,
-        Color.red, Color.pink, Color.white, Color.yellow, Color.black};
+        Color.pink, Color.white, Color.yellow, Color.black};
    static int taken[]={-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1}; 
 		
   final int MAX_NODES = 260;
@@ -43,6 +43,7 @@ class GraphPanel extends Canvas implements Runnable {
 	RSVP_DREP = 10,
 	DATA = 11,
 	TIME = 12,
+	FAILED = 10,
 	RSVP_MAX_MSGTYPE = 13;
 
   final public static int IROUTER=0, BROUTER=1;
@@ -330,13 +331,13 @@ class GraphPanel extends Canvas implements Runnable {
     e.from = from;
     e.to = to;
     e.len = len;
-		e.delay = delay;
-		e.bw = bw;
-		e.type = quetype;
-		e.min_thres = min_thres;
-		e.max_thres = max_thres;
-		e.quesize = quesize;
-		e.pquesize = pquesize;
+    e.delay = delay;
+    e.bw = bw;
+    e.type = quetype;
+    e.min_thres = min_thres;
+    e.max_thres = max_thres;
+    e.quesize = quesize;
+    e.pquesize = pquesize;
 
     if ((e.from == -1) || (e.to == -1))
       return;
@@ -680,10 +681,12 @@ class GraphPanel extends Canvas implements Runnable {
 
 			Color oldColor = offgraphics.getColor();
 			if(!nodes[e.from].isBB() && !nodes[e.to].isBB()) {
+		/*
 				offgraphics.setColor(e.from_color);
 				offgraphics.fillOval(x1+midpoint_x-4/2, y1+midpoint_y-4/2,(int)(4* scale),(int)(4*scale));
 				offgraphics.setColor(e.to_color);
 				offgraphics.fillOval(x2-midpoint_x-4/2, y2-midpoint_y-4/2,(int)(4*scale),(int)(4*scale));
+		*/
 				if (e.has_packet)
 				{
 					Color packColor;
@@ -752,16 +755,23 @@ class GraphPanel extends Canvas implements Runnable {
     }
     
     FontMetrics fm = offgraphics.getFontMetrics();
-	
+
     for (int i = 0 ; i < nnodes ; i++) {
       nodes[i].paintNode(offgraphics, pick, fm, scale, scale, 0, 0);
+
+     //binding connections with receivers
       if (nodes[i].isSender())
 	{
 	    	offgraphics.setColor(Color.red);
 		for(int j=0;j<nodes[i].num_of_receivers;j++)
 		{
 		int k=((Sender)nodes[i]).dest_addr[j];	
-		offgraphics.drawLine((int)nodes[i].x,(int)nodes[i].y,(int)nodes[k].x,(int)nodes[k].y);
+		int x1 = (int)(nodes[i].x * scale);
+		int y1 = (int)(nodes[i].y * scale);
+		int x2 = (int)(nodes[k].x * scale);
+		int y2 = (int)(nodes[k].y * scale);
+
+		offgraphics.drawLine(x1, y1, x2, y2);
 		}
 	}
     }
@@ -1170,9 +1180,7 @@ class GraphPanel extends Canvas implements Runnable {
 					}
 					break;
 				case GraphPanel.BIND_PAIRS:
-					if (pick != null) {
-						line = false;
-					}
+					line = false;
 					break;
 				case GraphPanel.DELETE_BIND:
 					if (pick != null) {
