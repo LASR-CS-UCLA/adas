@@ -1,0 +1,5 @@
+The bgp.pc includes the old version of BGP simulation.
+The bgp_ipaddress.pc includes the work to implement IP address, but it has
+not done yet. The aggregation of routing table needs more investigation.
+Basically, without aggregation, it can work.
+The bgp.h is almost up-to-date.
