@@ -15,6 +15,7 @@ abstract class Node {
   boolean linked;
 
   int externalID;    // This is the ID as the simulation sees it!
+  int domaintype;    //type of domain--transit or stub domain, only for routers
   int domain_num;	// Number of the domain this node belongs to
   int sender_type;
   int sender_traffic;

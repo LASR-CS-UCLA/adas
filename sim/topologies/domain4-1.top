@@ -2,21 +2,21 @@ V2
 groups: 0
 domains: 4
 nodes: 25
-brouter:0,358,294
-brouter:0,378,171
-brouter:0,451,279
-irouter:1,690,178
-brouter:1,596,12
-irouter:1,780,142
-irouter:1,586,189
-irouter:2,619,405
-irouter:2,448,546
-brouter:2,491,490
-irouter:2,547,541
-brouter:3,595,299
-irouter:3,196,316
-brouter:3,504,414
-irouter:3,190,208
+brouter:T,0,358,294
+brouter:T,0,378,171
+brouter:T,0,451,279
+irouter:S,1,690,178
+brouter:S,1,596,12
+irouter:S,1,780,142
+irouter:S,1,586,189
+irouter:S,2,619,405
+irouter:S,2,448,546
+brouter:S,2,491,490
+irouter:S,2,547,541
+brouter:S,3,595,299
+irouter:S,3,196,316
+brouter:S,3,504,414
+irouter:S,3,190,208
 sender:1,udp,1,16,exp,be,201.0,16.0,457.0,1.2,93.0,1.1,1.0,0.0,745,209,start:0,0,0
 receiver:3,udp,-1,false,149,256
 sender:0,udp,4,18,19,20,21,exp,be,607.0,45.0,732.0,1.2,37.0,1.1,1.0,0.0,383,65,start:0,0,0

@@ -2,12 +2,12 @@ V2
 groups: 0
 domains: 1
 nodes: 8
-irouter:0,247,92
-irouter:0,188,154
-irouter:0,311,149
-irouter:0,315,255
-irouter:0,190,250
-irouter:0,261,304
+irouter:S,0,247,92
+irouter:S,0,188,154
+irouter:S,0,311,149
+irouter:S,0,315,255
+irouter:S,0,190,250
+irouter:S,0,261,304
 sender:0,udp,1,7,const,be,8000.0,10.0,200.0,1.2,10.0,1.1,1.0,0.0,252,26,start:0,0,0
 receiver:0,udp,-1,false,265,382
 numlinks:8

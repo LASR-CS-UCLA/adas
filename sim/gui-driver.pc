@@ -283,7 +283,7 @@ void check_request(int s, int seed, int trace_level)
 		    Nodes[n_nodes].type = ROUTER_BORDER;
 		}
 		Nodes[n_nodes].domain = req.domain;
-		
+		Nodes[n_nodes].domaintype = req.domaintype;
 		if ((req.domain+1) > n_domains) /* since domains # start from zero */
 		    n_domains++;
 		
@@ -591,8 +591,8 @@ void start_simulation(int initial_seed, int trace_level) {
 		} to tcp[partition];
 
           if(Nodes[node_id].type == ROUTER_BORDER)
-                send node_to_create{
-                        node_id, Nodes[node_id].domain, Nodes[node_id].type
+                send bnode_to_create{
+                        node_id, Nodes[node_id].domain, Nodes[node_id].domaintype,Nodes[node_id].type
                     } to bgp;
 
       }

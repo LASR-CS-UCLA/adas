@@ -2,18 +2,18 @@ V2
 groups: 0
 domains: 1
 nodes: 22
-irouter:0,698,254
-irouter:0,306,775
-irouter:0,599,122
-irouter:0,368,412
-irouter:0,422,236
-irouter:0,242,432
-irouter:0,714,76
-irouter:0,168,641
-irouter:0,54,383
-irouter:0,279,349
-irouter:0,770,46
-irouter:0,176,325
+irouter:S,0,698,254
+irouter:S,0,306,775
+irouter:S,0,599,122
+irouter:S,0,368,412
+irouter:S,0,422,236
+irouter:S,0,242,432
+irouter:S,0,714,76
+irouter:S,0,168,641
+irouter:S,0,54,383
+irouter:S,0,279,349
+irouter:S,0,770,46
+irouter:S,0,176,325
 sender:0,udp,1,13,pareto,be,396,83,902,1.2,52,1.1,1.0,0.0,643,295,start:0,0,0
 receiver:0,udp,-1,false,148,701
 sender:0,udp,3,15,16,17,pareto,be,127,99,835,1.2,53,1.1,1.0,0.0,267,747,start:0,0,0

@@ -230,7 +230,7 @@ JNIEXPORT jint JNICALL Java_ParsecSimulation_NativeAddBB (JNIEnv *env, jobject o
  * Method:    NativeAddRouter
  * Signature: ()I
  */
-JNIEXPORT jint JNICALL Java_ParsecSimulation_NativeAddRouter (JNIEnv *env, jobject obj, jint router_type, jint domain)
+JNIEXPORT jint JNICALL Java_ParsecSimulation_NativeAddRouter (JNIEnv *env, jobject obj, jint router_type, jint domain, jint domaintype)
 {
     Request r;
     int s;
@@ -243,7 +243,7 @@ JNIEXPORT jint JNICALL Java_ParsecSimulation_NativeAddRouter (JNIEnv *env, jobje
 	r.type = ADD_BROUTER;
     
     r.domain = domain;
-    
+    r.domaintype = domaintype;
     s = SendRequest(&r, gPort);
     ReceiveReply(s, (char *)&r, sizeof(Reply));
     /* close(s); */

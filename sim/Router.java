@@ -8,11 +8,12 @@ class Router extends Node {
   int rtype;
 
   final public static int  IROUTER = 0, BROUTER =1;
-  Router(int id, int domain, int router_type)
+  Router(int id, int domaintype, int domain, int router_type)
   {
     fixed = stat;
     externalID = id;
 		domain_num = domain;
+		domaintype = domaintype;
 		rtype = router_type;
 		if (this.rtype == IROUTER) {
 				fixedColor = nodeColor = new Color(0, 200, 200);

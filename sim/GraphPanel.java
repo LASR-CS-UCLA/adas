@@ -281,8 +281,8 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
     return nnodes++;
   }
 
-  int addRouter(String lbl, int id, int domain, int router_type) {
-    Node n = new Router(id, domain, router_type);
+  int addRouter(String lbl, int id, int domaintype, int domain, int router_type) {
+    Node n = new Router(id, domaintype, domain, router_type);
     n.x = (int)(Math.random()*50)+425;
     n.y = (int)(Math.random()*50)+325;
     n.lbl = lbl;
@@ -291,8 +291,8 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
     return nnodes++;
   }
 
-  int addRouter(String lbl, int x, int y, int id, int domain,int router_type) {
-    Node n = new Router(id, domain, router_type);
+  int addRouter(String lbl, int x, int y, int id, int domaintype, int domain,int router_type) {
+    Node n = new Router(id, domaintype, domain, router_type);
     n.x = x;
     n.y = y;
     n.lbl = lbl;
@@ -1169,15 +1169,15 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 					break;
 				case GraphPanel.ADD_ROUTER:
 					addRouter("Router "+itemCount, x, y,
-										simulation.AddRouter(IROUTER, this.cur_domain),
-										this.cur_domain, IROUTER);
+						   simulation.AddRouter(IROUTER, this.cur_domain, 2),
+						   2, this.cur_domain, IROUTER);
 					pick = nodes[findNode("Router "+itemCount)];
 					itemCount++;
 					break;
 				case GraphPanel.ADD_BROUTER:
 					addRouter("Router "+itemCount, x, y,
-										simulation.AddRouter(BROUTER, this.cur_domain),
-										this.cur_domain, BROUTER);
+						   simulation.AddRouter(BROUTER, this.cur_domain, 2),
+						   2, this.cur_domain, BROUTER);
 					pick =nodes[findNode("Router "+itemCount)];
 					itemCount++;
 					changed=true;

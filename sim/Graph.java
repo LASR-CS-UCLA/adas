@@ -834,17 +834,16 @@ TextListener, WindowListener, ComponentListener
 					
 					if (val == Graph.IROUTER) {
 						my_panel.addRouter("Router "+i, x_pos, y_pos,
-										   my_panel.simulation.
-										   AddRouter(IROUTER,domainnum),
-										   domainnum, IROUTER);
+								    my_panel.simulation.AddRouter(IROUTER,domainnum,2),
+								    2,domainnum, IROUTER);
 						//System.out.println("Adding Interior Router: "
 						//				   + i + "at domain: "+
 						//				   domainnum);
 					} else {
 						my_panel.addRouter("Router "+i, x_pos, y_pos,
 										   my_panel.simulation.
-										   AddRouter(BROUTER, domainnum),
-										   domainnum, BROUTER);
+										   AddRouter(BROUTER, domainnum,1),
+										   2,domainnum, BROUTER);
 						//System.out.println("Adding Exterior Router: " + i
 						//				   + " at domain: "+
 						//				   domainnum);
@@ -1068,10 +1067,16 @@ TextListener, WindowListener, ComponentListener
 	  
 				 for (int i = 0; i < my_panel.nnodes; i++) {
 						 if (my_panel.nodes[i].isRouter()) {
-								 line = "irouter:"+my_panel.nodes[i].domain_num+",";
+						     if(my_panel.nodes[i].domaintype==1)
+								 line = "irouter:"+"T"+","+my_panel.nodes[i].domain_num+",";
+						     else
+							         line = "irouter:"+"S"+","+my_panel.nodes[i].domain_num+",";
 						 }
 						 else if (my_panel.nodes[i].isBRouter()) {
-								 line = "brouter:"+my_panel.nodes[i].domain_num+",";
+						        if(my_panel.nodes[i].domaintype==1)
+								 line = "brouter:"+"T"+","+my_panel.nodes[i].domain_num+",";
+						     else
+								 line = "brouter:"+"S"+","+my_panel.nodes[i].domain_num+",";
 						 }
 						 else if (my_panel.nodes[i].isBB()) {
 								 line = "bb:"+my_panel.nodes[i].domain_num+",";
@@ -1474,13 +1479,21 @@ TextListener, WindowListener, ComponentListener
 	} // LoadSender()
 
 	private void LoadIRouter(String command_args, int cur_node) {
-			String rest, domain, x_poss;
-			int domainnum, x_pos, y_pos, spos;
+			String rest, domain, x_poss, domain_type;
+			int domainnum, domaintype, x_pos, y_pos, spos;
 
 			spos = command_args.indexOf(",");
-			domain = command_args.substring(0, spos);
-			domainnum = (new Integer(domain)).intValue();
+			domain_type = command_args.substring(0, spos);
+			if(domain_type.startsWith("T")||domain_type.startsWith("t"))
+			    domaintype = 1;
+			else
+			    domaintype = 2;
 			rest = command_args.substring(spos+1);
+
+			spos = rest.indexOf(",");
+			domain = rest.substring(0, spos);
+			domainnum = (new Integer(domain)).intValue();
+			rest = rest.substring(spos+1);
 			
 			spos = rest.indexOf(",");
 			x_poss = rest.substring(0, spos);
@@ -1491,24 +1504,29 @@ TextListener, WindowListener, ComponentListener
 			if (x_pos>maxx) maxx=x_pos;
 			if (y_pos>maxy) maxy=y_pos;
 
-			my_panel.addRouter("Router "+cur_node, x_pos, y_pos,
-												 my_panel.simulation.
-												 AddRouter(IROUTER,domainnum),
-												 domainnum, IROUTER);
+			my_panel.addRouter("Router "+cur_node, x_pos, y_pos, 
+					   my_panel.simulation.AddRouter(IROUTER,domainnum, domaintype),
+					   domaintype,domainnum, IROUTER);
 			
-			//System.out.println("Adding Interior Router: "
-			//									 + cur_node + "at domain: "+
-			//									 domainnum);
+
 	}
 
 	private void LoadBRouter(String command_args, int cur_node) {
-			String rest, domain, x_poss;
-			int domainnum, x_pos, y_pos, spos;
+			String rest, domain, x_poss, domain_type;
+			int domainnum, domaintype, x_pos, y_pos, spos;
 
 			spos = command_args.indexOf(",");
-			domain = command_args.substring(0, spos);
-			domainnum = (new Integer(domain)).intValue();
+			domain_type = command_args.substring(0, spos);
+			if(domain_type.startsWith("T")||domain_type.startsWith("t"))
+			    domaintype = 1;
+			else
+			    domaintype = 2;
 			rest = command_args.substring(spos+1);
+
+			spos = rest.indexOf(",");
+			domain = rest.substring(0, spos);
+			domainnum = (new Integer(domain)).intValue();
+			rest = rest.substring(spos+1);
 			
 			spos = rest.indexOf(",");
 			x_poss = rest.substring(0, spos);
@@ -1520,13 +1538,10 @@ TextListener, WindowListener, ComponentListener
 			if (y_pos>maxy) maxy=y_pos;
 
 			my_panel.addRouter("Router "+cur_node, x_pos, y_pos,
-												 my_panel.simulation.
-												 AddRouter(BROUTER,domainnum),
-												 domainnum, BROUTER);
+					    my_panel.simulation.AddRouter(BROUTER,domainnum, domaintype),
+					    domaintype,domainnum, BROUTER);
 			
-			//System.out.println("Adding Border Router: "
-			//									 + cur_node + "at domain: "+
-			//									 domainnum);
+
 	} // LoadBRouter()
 
 	private void LoadBB(String command_args, int cur_node) {

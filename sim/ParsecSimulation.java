@@ -86,9 +86,9 @@ class ParsecSimulation {
   }
 
 
-  public int AddRouter(int router_type, int domain) {
+  public int AddRouter(int router_type, int domain, int domaintype) {
 		// System.out.println("AddRouter Called");
-		return NativeAddRouter(router_type, domain);
+		return NativeAddRouter(router_type, domain, domaintype);
   }
 
   public int RemoveRouter(int routerID) {
@@ -149,7 +149,7 @@ class ParsecSimulation {
 	public native int NativeAddReceiver(int domain, long a, int b);
 	public native int NativeAddTCPReceiver(int domain);
 	public native int NativeRemoveReceiver(int serverID);
-	public native int NativeAddRouter(int router_type, int domain);
+	public native int NativeAddRouter(int router_type, int domain, int domaintype);
 	public native int NativeRemoveRouter(int routerID);
 	public native int NativeAddBB(int domain);
 	public native int NativeRemoveBB(int BB_ID);
