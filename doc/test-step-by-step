@@ -1,0 +1,74 @@
+Test plan: Step-by-step
+
+1. Test benefits
+
+1.1 Generate a topology following the bellow way:
+	(1) Generate a transit-stub topo with only one transit domain and 12 stubdomain using GTM;
+	(2) Replace the transit domain with the topo of AT&T worldnet topo;
+	(3) add some extra stub-stub links to make the topo more realistic.
+
+1.2 For this topo:
+	(1) Generate good packets only traffic at senders
+		To show symmetric filtering will drop some good packets, but our from algorithm will not.
+   	(2) Both bad and good packets
+		To show our from algorithm will filter out all bad packets but symmetric filtering will not.
+
+1.3 Set a link failure configuration file:
+	For this specific topo, set several link failures to make asymmetric routes possible in each domain.
+
+1.3 Run testing:
+
+	(1) Run simulation with symmetric filtering, good traffic only for 10 times, with different
+	    random seed each time;
+	(2) Run simulation with our from algorithm, good traffic only for 10 times, with different
+	    random seed each time;
+	(3) Run simulation with symmetric filtering, both good and bad traffic for 10 times, with
+	    different random seed each time;
+	(4) Run simulation with our form algorithm, both good and bad traffic for 10 times, with
+	    different random seed each time.
+
+1.4 Get all test results and make analysis.
+
+
+2. Test cost
+
+2.1 Generate topologies like the following way:
+    (1) Generate 10 single-domain topologies using GTM, and the number of nodes for each topo is:
+	10, 20, 30, 40, 50, 60, 70, 80, 90, 100
+	When generating, notice to keep the linkage probability under 0.5, which will make the topos
+	not too complicated, and saving testing time.
+    (2) Generate 10 transit-stub-domain topologies with only on etransit domain, in each of which the 
+	transit domain is the same as the above single-domain topo with the same number of nodes, and 
+	each stub has only one node, which is a BGP router.
+
+2.2 Set a link failure configuration file for each topo, including several link failures.
+
+2.3 Verify if the costs under RIP and BGP are the same:
+    (1) Run simulation without any link failure on 10 single-domain topos, once for one topo. 
+    (2) Run simulation without any link failure on 10 multiple-domain topos. 
+    (3) Analyse all results and draw two graphs, one for BGP and one for RIP. Compare them to see if they 
+	are almost the same.      
+
+2.4 If same, we only need to test single-domain topos and RIP.
+    (1) Run simulation without any link failure on 10 single-domain topos, 10 times for each topo,
+	with different random seed each time.
+    (2) Run simulation with link failure on 10 single-domain topos, as the above, 10 times for each topo.
+    (3) Get conclusion.
+
+2.5 If not same, we have to do 2.4 and the following:
+ 2.5.1 Generate some topos for testing BGP:   
+    (1) Generate 10 multi-domain topos, each of which has only one transit domain and has no stub-stub 
+	extra links.
+    (2) The number of nodes: 10, 20, ..., 100.
+      
+ 2.5.2 Set a link failure configuration file for each topo.
+
+ 2.5.3 Run testing:
+    (1) Run simulation without any link failure on 10 multi-domain topos, 10 times for each topo,
+	with different random seed each time.
+    (2) Run simulation with link failure as the above.
+    (3) Get conclusion.
+
+
+
+
