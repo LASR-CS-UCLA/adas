@@ -1,0 +1,230 @@
+#include "receiver.h"
+
+#define Sender_Needs_Refresh(i) (senders[i].last_refreshed + RAPI_DEF_TIMEOUT < simclock())
+
+/*
+ * Receives a UDP packet and "plays" it using an adaptive playout
+ * scheme.
+ * For more info on the scheme look at Ramjee et al, "Adaptive Playout
+ * Mechanisms for Packetized Audio Applications in Wide-Area Networks"
+ *
+ */
+
+void receive_datapacket(message packet_from_channel datapacket)
+{
+    int i, sindex, id;
+    int time_sent;		/* time when the packet was sent*/
+    int net_delay;		/* = time_now - time_sent*/
+    clocktype time_now;		/* current time	*/
+    int first_packet;		/* first packet indication */
+    int var;			/* variation used in 2nd adaptation  technique */
+    int spike_end;		/* signifies end of spike */
+    double playout;
+    struct udphdr udp_header;
+    float tsduration, avg_rate;
+    int packet_size;
+    char first;
+    float real_time;
+
+    real_time = simclock()/(float)TU_SEC;
+    
+    var = spike_end = 0;
+	
+    /* Copy packet contents */
+
+    memcpy((struct udphdr *)&udp_header, datapacket.payload, sizeof(struct udphdr));
+    memcpy((char *)&id, &datapacket.payload[sizeof(struct udphdr)], sizeof(int));
+    memcpy((char *)&first_packet, &datapacket.payload[(sizeof(struct udphdr)+sizeof(int))], sizeof(int));
+    memcpy((char *)&time_sent, &datapacket.payload[(sizeof(struct udphdr)+2*sizeof(int))], sizeof(int));
+    packet_size = udp_header.uh_ulen - sizeof(struct udphdr);
+
+} /* receive_datapacket() */
+
+#ifdef TUNNEL
+
+/*
+ * Sends a reroute message to the HA, FA and MH
+ */
+void send_reroute(net_addr home_agent, net_addr foreign_agent, net_addr myaddr, ename channel)
+{
+    message packet_to_channel reroute_packet;
+    message ReRouteMsg rr_msg;
+    MessageType mt = ReRoute;
+    struct ip ipheader;
+
+    rr_msg.ha = home_agent;
+    rr_msg.fa = foreign_agent;
+    rr_msg.mh = myaddr;
+
+    reroute_packet.size = sizeof(MessageType)+3*sizeof(net_addr)+sizeof(int);
+    reroute_packet.force = 0;
+    
+    /* Fill the IP header */
+    ipheader.ip_dst = myaddr;
+    ipheader.ip_src = myaddr;
+    ipheader.ip_p  = IPPROTO_ROUTE;
+    ipheader.ip_ttl =  TTL_MAX;
+    ipheader.ip_v = IPVERSION;
+    ipheader.ip_hl = sizeof(struct ip)/4;
+    ipheader.ip_len = reroute_packet.size + sizeof(struct ip);
+
+    /* Fill the payload */
+
+    memcpy(reroute_packet.payload, &mt, sizeof(MessageType));
+    memcpy(&reroute_packet.payload[sizeof(MessageType)], &(rr_msg.ha), reroute_packet.size - sizeof(MessageType));
+  
+    memcpy(&reroute_packet.ip_header, &ipheader, sizeof(struct ip));
+
+    reroute_packet.my_id = myaddr;
+  
+    send reroute_packet to channel; /* ReRoute Packet for myself */
+
+    ipheader.ip_dst = foreign_agent;
+    memcpy(&reroute_packet.ip_header, &ipheader, sizeof(struct ip));
+    
+    send reroute_packet to channel after 10; /* ReRoute packet to FA and HA */
+
+}
+#endif /* TUNNEL */
+
+/*
+ * message_parse()
+ * Parses a packet from the network, and if it is a PATH
+ * it adds the source in the list of senders for this
+ * session
+ * Returns 1, if this is a new sender,
+ * 0 otherwise.
+ */
+
+int
+message_parse(ename driver, message packet_from_channel channel_msg, net_addr myaddr, int *sendernump, sockaddr_in dest, FILE *out, int trace_level)
+{
+	
+    int i, n,ipdatalen, ipheaderlen;
+    int sendernum = *sendernump;
+    char *start_of_message;
+    struct ip *ip_header;
+    char msg[MAX_PKT + sizeof(struct ip)];
+    struct packet inc_packet;
+	
+    /*
+     * The start of a message is a 4 byte
+     * message number, followed by two
+     * ADDRESSes
+     */
+	
+    start_of_message = (char *)&channel_msg;
+    start_of_message +=4;
+    start_of_message += 2 *sizeof(ADDRESS);
+	
+    n = channel_msg.ip_header.ip_len;
+    memcpy((char *)msg, start_of_message, n);
+
+    ip_header = (struct ip *) msg;
+    ipdatalen = ip_header->ip_len;
+    ipheaderlen = ip_header->ip_hl *4;
+	
+    inc_packet.pkt_len = ipdatalen - sizeof(struct ip);
+    inc_packet.pkt_offset = 0;
+    inc_packet.pkt_flags = 0;
+    inc_packet.pkt_ttl = ip_header->ip_ttl;
+
+    /* Notify the driver what type of message was received */
+
+    send Upcall{
+	RSVP_MAX_MSGTYPE, RECEIVER, self, myaddr, myaddr, simclock()
+	  } to driver;
+    return 0;
+}
+ 
+
+
+/*
+ * Receiver entity.
+ *
+ * In general a receiver entity
+ * 1. Starts listening to a multicast group
+ * 2. Waits for PATH messages
+ * 3. Waits a random amount of time and then sends RESV message
+ *    for one of the senders of this session
+ * 4. Does refreshes
+ */
+
+entity RSVP_Receiver(ename driver, net_addr myaddr, sockaddr_in dest, int receiver_type, int adapt_type, int trace_level, ename stat) stacksize(10000)
+{
+    message packet_from_channel path_packet;
+    int i, delay, rerrno = 0;
+    int new_sender = 0;
+    int msg_received =0;
+    ename dvmrp;
+    ename channel;
+#ifdef TUNNEL
+    /* Variables used for mobility tests */
+    int hop_count = 0;
+    int hop_count2 = 0;
+#endif
+    int top_over_tag;
+    unsigned short seed[3];
+    int id;
+    ADDRESS fh_router;
+    char fname[64];
+    char node_id[10];
+    char user_id[20];
+
+    /* Open log file */
+
+    strcpy(fname, REC_LOG_DIR);
+    sprintf(node_id, ".%d", myaddr);
+    strcat(fname, REC_LOG_NAME);
+    strcat(fname, node_id);
+
+    seed[0] = seed[1] = seed[2] = (unsigned short) myaddr;
+    /* Receive messages for channel and dvmrp entity */
+    top_over_tag = 0;
+    while(!top_over_tag) 
+	{
+	    receive(local_entity le1)
+	      {
+		  switch (le1.proto_id)
+		      {
+		      case IPPROTO_DVMRP:
+			  dvmrp = le1.entity_name;
+			  break;
+		      case IPPROTO_CHANNEL:
+			  channel = le1.entity_name;
+			  break;
+		      }		
+	      } 
+	    or receive (top_over tp1) 
+	      {
+		  top_over_tag = 1;
+	      }  
+	} /* while() */
+    send ready{} to driver;
+
+    /* Wait for receive signal from driver */
+    receive (start_sim ssmsg);
+
+    /* If dest is a multicast address join the group
+     */
+  
+    while(1) 
+	{ /* Main loop, do this forever */
+	    
+	    /* Wait for message from channel*/
+
+	    receive (packet_from_channel pkt) 
+	      {
+		  switch(pkt.ip_header.ip_p) 
+		      {
+		      case IPPROTO_UDP:
+			  receive_datapacket(pkt);
+			  break;
+		      } /* switch */
+	      } 
+	    or receive (Terminate tt) 
+	      {
+		  break;
+	      }		
+	} /* while(1) */
+} /* entity Receiver() */

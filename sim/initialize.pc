@@ -1,0 +1,372 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <limits.h>
+#include <strings.h>
+
+#include "API.h"
+#include "dvmrp.h"
+#include "driver.h"
+#include "debug.h"
+
+#define INFINITY		INT_MAX
+#define LINK_COST		1
+
+#define FROZEN			0
+#define UNFROZEN		1
+
+int 
+my_atoi(char digit)
+{
+    switch(digit) {
+    case('1'):
+	return 1;
+    case ('2'):
+	return 2;
+    case('3'):
+	return 3;
+    case('4'):
+	return 4;
+    case('5'):
+	return 5;
+    case('6'):
+	return 6;
+    case('7'):
+	return 7;
+    case('8'):
+	return 8;
+    case('9'):
+	return 9;
+    default:
+	return 0;
+    }	
+}
+
+int 
+not_all_frozen(int *list, int number_of_nodes)
+{
+    int i;
+    
+    for (i=0; i<number_of_nodes; i++) 
+	{
+	    if (list[i] == UNFROZEN)
+		return 1;
+	}
+    return 0;
+}
+
+void 
+relax_edges(ROUTING_ENTRY **result, int router, int last_frozen, int *list, int number_of_nodes, int **topology)
+{
+    int i;
+    int con;
+    
+    for (i=0; i<number_of_nodes; i++) 
+	{
+	    con = topology[i][last_frozen];
+	    if (con!=EMPTY && i!=last_frozen && topology[i][i] !=B) 
+		{
+		    if (result[last_frozen][router].cost + LINK_COST < result[i][router].cost) 
+			{
+			    result[i][router].next_router = last_frozen;
+			    result[i][router].ndomain_id = topology[last_frozen][last_frozen];
+			    result[i][router].cost = result[last_frozen][router].cost + LINK_COST;
+			}	
+		}
+	} /* for */
+} /* relax_edges() */
+
+int
+min_cost(ROUTING_ENTRY **result, int router, int *list, int number_of_nodes)
+{
+    int i;
+    int min_cost   = INFINITY;
+    int min_router = -1;
+    
+    for (i=0; i<number_of_nodes; i++) 
+	{
+	    if ((list[i]==UNFROZEN) && (result[i][router].cost < min_cost))
+		{
+		    min_cost=result[i][router].cost;
+		    min_router = i;
+		}
+	}
+    return min_router;
+} /* min_cost() */
+
+/*
+ * One invocation of this algorithm gives us the next nodes in the 
+ * shortest paths from all the nodes to MyNode. 
+ */
+
+void 
+Dijkstra(ROUTING_ENTRY **rentry, int MyNode, int NumNodes, int **topology)
+{
+    int        i,j;
+    int        *list=(int *)malloc(NumNodes*sizeof(int));
+    int        last_frozen;
+    
+    for (i=0; i<NumNodes; i++) 
+	{
+	    if (i == MyNode) 
+		{
+		    list[i]=FROZEN;
+		    rentry[i][MyNode].next_router = MyNode;
+		    rentry[i][MyNode].cost        = 0;
+		}		
+	    else 
+		{
+		    list[i]=UNFROZEN;
+		    rentry[i][MyNode].next_router = -1;
+		    rentry[i][MyNode].cost        = INFINITY;
+		}	
+	    if (topology[i][i]== B) 
+		{
+		    rentry[i][MyNode].next_router = i;
+		    rentry[i][MyNode].cost = INFINITY;
+		    list[i]=FROZEN;
+		}
+	}
+    
+    last_frozen = MyNode;
+    while (not_all_frozen(list, NumNodes)) 
+	{
+	    relax_edges(rentry, MyNode, last_frozen, list, NumNodes, topology);
+	    j=min_cost(rentry, MyNode, list, NumNodes);
+	    list[j]=FROZEN;
+	    last_frozen = j;
+	}	
+    free(list);
+} /* Dijkstra() */
+
+void
+Compute_EGP(ROUTING_ENTRY **rentry, int MyNode, int NumNodes, int **topology)
+{
+    int i;
+    int cur_domain, next_domain;
+    int dom, ndom;
+  
+    int found = 0;
+    ADDRESS prev_router;
+    ADDRESS next_router;
+
+    for (i=0; i < NumNodes; i++) 
+	{
+
+	    /* For end nodes or BBs we don't compute the egress router */
+	    if (topology[i][i] == RS || topology[i][i] == B) 	
+		{
+		    rentry[i][MyNode].egress_router = -1;
+		    continue;
+		}
+
+	    dom = topology[i][i];
+	    cur_domain = dom;
+	    prev_router = i; 
+	    next_router = rentry[i][MyNode].next_router;
+	    if (i == MyNode) 
+		{
+		    rentry[i][MyNode].egress_router = -1;
+		    continue;
+		}
+	    while(!found) 
+		{
+		    ndom = topology[next_router][next_router];
+		    next_domain = ndom;
+		    if (next_router == MyNode && next_domain == cur_domain) 
+			{
+			    rentry[i][MyNode].egress_router = -1;
+			    found = 1;
+			}
+		    else if (next_domain != cur_domain) 
+			{
+			    rentry[i][MyNode].egress_router = prev_router;
+			    found = 1;
+			}
+		    else 	
+			{
+			    prev_router = next_router;
+			    next_router = rentry[next_router][MyNode].next_router;
+			}
+		} /* while */
+	    found = 0;
+	} /* for */
+} /* Compute_EGP() */
+
+void 
+print_table(ROUTING_ENTRY  **routing_table, int number_of_nodes)
+{
+    int i,j;
+    printf("\n");
+    printf("Node     Destination   Next Hop  Cost\n");
+    printf("-------------------------------------\n");
+    for (i=0; i<number_of_nodes; i++) 
+	{
+	    printf("From node number %d\n", i);
+	    for (j=0; j<number_of_nodes; j++) 
+		{
+		    printf("%4d     %11d   %8d  %4d\n", i, j, routing_table[i][j].next_router, routing_table[i][j].cost);
+		}
+	    printf("\n");
+	}
+} /* print_table() */
+
+/********************************************************************
+ * Function: initialize_routing_table
+ * Purpose :  This function reads the topology file and based 
+ *    on the topology information in the file builds up the Distance 
+ *    Vector Routing table.  
+ ********************************************************************/
+
+void
+initialize_routing_table(adj_entry AdjacencyMatrix[MAX_NODE_NUMBER][MAX_NODE_NUMBER],int NumNodes, ename dvmrp[MAX_PARTITION_NUM], int NumPartition, int *NodeMap, int trace_level, ename rip[], int domains, int* DomainMap ) 
+{
+    int         i,j;
+    ADDRESS     ThisRouter, source, DownRouter;
+    ROUTING_ENTRY  **rentry;
+    int **topology;
+    
+    /* allocate routing table for all the nodes */
+    rentry = (ROUTING_ENTRY  **)malloc(sizeof(ROUTING_ENTRY *) * NumNodes);
+    if (rentry == NULL)
+	{
+	    printf("Not enough memory in initialize_routing_table.\n");
+	    exit(-1);
+	}
+    
+    for (i = 0; i < NumNodes; i++ )
+	{
+	    rentry[i] = (ROUTING_ENTRY  *)malloc(sizeof(ROUTING_ENTRY) * NumNodes);
+	    if (rentry[i] == NULL)
+		{
+		    printf("Not enough memory in initialize_routing_table.\n");
+		    exit(-1);
+		}
+	    bzero(rentry[i], sizeof(ROUTING_ENTRY));
+	}
+
+    topology = (int **) malloc(NumNodes*sizeof(int *));
+
+    if (topology == NULL)
+	{
+	    printf("Not enough memory in initialize_routing_table.\n");
+	    exit(-1);
+	}
+
+    for (i=0; i< NumNodes; i++)
+	{ 
+	    topology[i] = (int *) malloc(NumNodes*sizeof(int));
+	    if (topology[i] == NULL)
+		{
+		    printf("Not enough memory in initialize_routing_table.\n");
+		    exit(-1);
+		}
+	}
+
+    /* Recreate the topology file from the domain info in AdjacencyMatrix */
+
+    for (i = 0; i < NumNodes; i++) 
+	{
+	    if(AdjacencyMatrix[i][i].type == ENDNODE)
+		topology[i][i] = RS;
+	    else if(AdjacencyMatrix[i][i].type == BBNODE)
+		topology[i][i] = B;
+	    else
+		topology[i][i] = AdjacencyMatrix[i][i].domain;
+	}
+	
+    for (i = 0; i < NumNodes; i++) 
+	{
+	    for(j=0; j < NumNodes; j++) 
+		{
+		    if(i == j)
+			continue;
+		    if(AdjacencyMatrix[i][j].bw == 0 )
+			topology[i][j] = EMPTY;
+		    else
+			topology[i][j] = AdjacencyMatrix[i][j].domain;
+		} /* for, j */
+	} /* for, i */
+
+    /* Implement Dijkstra's algorithm to get the shortest path to node i from all other nodes */
+    for (i=0; i< NumNodes; i++) 
+	{
+	    Dijkstra(rentry, i, NumNodes, topology);
+	    Compute_EGP(rentry, i, NumNodes, topology);
+	}
+    
+    /* copy the (bw, delay) link information to the routing table */
+	
+    for( i = 0; i < NumNodes; i++) 
+	{
+	    for(j = 0; j < NumNodes; j++) 
+		{
+		    if(rentry[i][j].cost == 1 || AdjacencyMatrix[i][i].type == BBNODE ||  AdjacencyMatrix[j][j].type == BBNODE) 
+			{ /* direct neighbor */
+			    rentry[i][j].delay = AdjacencyMatrix[i][j].delay;
+			    rentry[i][j].bw = AdjacencyMatrix[i][j].bw;
+			    rentry[i][j].quetype = AdjacencyMatrix[i][j].quetype;
+			    rentry[i][j].min_thres = AdjacencyMatrix[i][j].min_thres;
+			    rentry[i][j].max_thres = AdjacencyMatrix[i][j].max_thres;
+			    rentry[i][j].quesize = AdjacencyMatrix[i][j].quesize;
+			    rentry[i][j].pquesize = AdjacencyMatrix[i][j].pquesize;
+			}
+		    else
+			continue;
+		}	
+	}
+    /* distribute routing table to dvmrp entities */
+    for (i = 0; i < NumNodes; i++) 
+	{
+	    send add_routing_entry{i, rentry[i]::NumNodes*sizeof(ROUTING_ENTRY),NumNodes} to dvmrp[NodeMap[i]];		
+	}
+    /* distribute routing table to rip entities */
+   
+    for (i = 0; i < NumNodes; i++) 
+	{
+	    if ((int)DomainMap[i]>=0)
+		send add_routing_entry{i, rentry[i]::NumNodes*sizeof(ROUTING_ENTRY),NumNodes} to rip[DomainMap[i]];		
+	    else		
+		send add_routing_entry{i, rentry[i]::NumNodes*sizeof(ROUTING_ENTRY),NumNodes} to rip[0];		
+	}
+    
+    for (i = 0; i < NumPartition; i++)
+	send top_over{} to dvmrp[i];
+
+    for (i = 0; i < domains; i++)
+	    send top_over{} to rip[i];
+		  		
+    /* distribute down-routers information to dvmrp */
+    for (i = 0; i < NumNodes; i++)
+	for (j = 0; j < NumNodes; j++)
+	    if (i != j)
+		{
+		    ThisRouter = rentry[i][j].next_router;
+		    source = j;
+		    DownRouter = i; 
+		    send add_down_router{
+			ThisRouter, source, DownRouter
+			  } to dvmrp[NodeMap[ThisRouter]];
+		    if ((int)DomainMap[ThisRouter]>=0)
+			send add_down_router{
+			    ThisRouter, source, DownRouter
+			      } to rip[DomainMap[ThisRouter]];
+		    else
+			send add_down_router{
+				  ThisRouter, source, DownRouter
+				    } to rip[0];
+		}
+    for (i = 0; i < domains; i++)
+	send top_over{} to rip[i];
+    for (i = 0; i < NumPartition; i++)
+	send top_over{} to dvmrp[i];
+
+	/* free routing table and topology */
+	for (i = 0; i < NumNodes; i ++)
+	    free(rentry[i]);
+	free(rentry);
+
+	for (i = 0; i < NumNodes; i ++)
+	    free(topology[i]);
+ 	free(topology);
+} /* initialize_routing_table() */
+
