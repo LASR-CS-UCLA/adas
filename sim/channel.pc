@@ -360,7 +360,7 @@ creator, FILE* chantrace)
     clocktype tinterval, ftinterval;
     unsigned long time_delta;
     double bits, bytes;
-    
+    int same_domain;
     int RoutingType = 1;
     int cur_domain = -1;  
 
@@ -486,16 +486,17 @@ creator, FILE* chantrace)
     } to stat;
           
     receive(unicast_domain_reply udr){
+        same_domain=udr.if_same_domain;
         if(udr.if_same_domain==1){
           cur_domain = udr.domain_id;
          
-        send unicast_route_query{
+        send incoming_route_query{
                 my_id, iphdr.ip_src,  self
           } to ip_infop->RIPlayer[cur_domain];
-  	receive (unicast_route ur2)
+  	receive (incoming_route ur2)
         {
-          out_if2=ur2.out_if;
-          dist2=ur2.cost;
+          out_if2=ur2.nexthop;
+          //dist2=ur2.cost;
           next2=ur2.nexthop;   
         }
        }
@@ -505,14 +506,14 @@ creator, FILE* chantrace)
          } to ip_infop->BGPlayer;
          receive(unicast_route ur2)
          {
-          out_if2 = ur2.out_if;    
-          dist2 = ur2.cost;
+          out_if2 = ur2.nexthop;    
+          //dist2 = ur2.cost;
           next2 = ur2.nexthop;
          }
         }
     }
 
-    if (out_if1!=out_if2 && my_id!=iphdr.ip_src && is_filter==1 && next1>=0)
+    if (out_if1!=out_if2 && my_id!=iphdr.ip_src && is_filter==1 && next1>=0 && same_domain==1)
 	{ 
 	    fprintf(chantrace, "TIME %d: Node %d is dropping spam packet with number %d\n", (int)(simclock()/(float)TU_SEC),my_id, iphdr.seqnum); 
 	    fprintf(chantrace, "\t packet sent from %d destined for %d lasthop %d\n",iphdr.ip_src,iphdr.ip_dst,lasthop);
@@ -523,6 +524,8 @@ creator, FILE* chantrace)
 		  } to stat;
 	    return;
 	}		 
+    //else
+	   // fprintf(chantrace, "TIME %d: Node %d got packet for %d forwarding \n", (int)(simclock()/(float)TU_SEC),my_id, iphdr.ip_dst); 
     
     /************ end of filtering **********************/
 /* added by Mengqiu on Aug 15. */  
@@ -555,6 +558,7 @@ creator, FILE* chantrace)
                   if (ur1.flags == ROUTE_EXPIRED)
                       {
                         numPacketsDropped++;
+
                         send report_dropped{
                                 2, my_id
                           } to stat;
@@ -568,6 +572,7 @@ creator, FILE* chantrace)
                   erouter = ur1.egress_router;
     		if (dist1>=ROUTING_BELLMANFORD_INFINITY)
 		{
+
 		send report_dropped{
 			2, my_id
 			} to stat;
@@ -591,6 +596,7 @@ creator, FILE* chantrace)
                   if (ur1.flags == 1) /* removed route */
                       {
                         numPacketsDropped++;
+
                         send report_dropped{
                                 2, my_id
                           } to stat;
@@ -637,6 +643,8 @@ creator, FILE* chantrace)
            }
           }   /* DONE */
    	    /* find outgoing link */
+	    fprintf(chantrace, "to %d \n",nexthop);
+
             if(ip_infop->nodes[index].route_cache.cost!=16){
             for (i = 0; i < ip_infop->nodes[index].num_of_interfaces; i++)
                 if(ip_infop->nodes[index].links[i].dest == nexthop)
@@ -656,6 +664,7 @@ creator, FILE* chantrace)
 		
             } /* added by mengqiu on Aug 23. */
             else { numPacketsDropped++;
+	           fprintf(chantrace,"7..");
                    send report_dropped{
                         2, my_id
                    } to stat;
@@ -834,6 +843,7 @@ creator, FILE* chantrace)
 		    if(enqueue_packet(ip_infop,my_id,ip_infop->nodes[index].route_cache.out_if,outer_ip,new_payload,new_size, index, -1, stat))
 			{ 
 			    numPacketsDropped++;
+	    		    fprintf(chantrace,"8..");
 			    send report_dropped{
 				2,my_id
 				  } to stat;
@@ -848,6 +858,7 @@ creator, FILE* chantrace)
 		    if(res) 
 			{
 			    numPacketsDropped++;
+	                    fprintf(chantrace,"9..");
 			    send report_dropped{
 				2,my_id
 				  } to stat;
@@ -880,6 +891,7 @@ creator, FILE* chantrace)
 			  if(res)
 			      {
 				  numPacketsDropped++;
+	    			  fprintf(chantrace,"10..");
 				  send report_dropped{
 				      2,my_id
 					} to stat;
