@@ -1,0 +1,239 @@
+/* -*-  Mode:C++; c-basic-offset:2; tab-width:2; indent-tabs-mode:t -*- */
+
+/************************************************************************
+ * Entity for gathering statistics about sent/received packets,         *
+ * drops and reasons for drops                                          *
+ ************************************************************************/
+
+#include "stat.h"
+#include "dvmrp.h"
+#include "messages.h"
+#include <stdlib.h>
+
+FILE* stattrace, *pptrace;
+
+/*
+ * Find:
+ * Locates the node in the statistics
+ */
+
+int Find(struct Stat_entry_t* array, int size, int key)
+{
+  int i;
+  for(i=0;i<size;i++)
+  {
+    if (array[i].node_id==key)
+      return i;
+  }
+  return -1;
+}
+
+
+/*
+ * Print:
+ *    prints the given statistics entry
+ */
+
+void Print(struct Stat_entry_t st)
+{
+  char IPA[17];
+  printIPAddress(st.node_id,IPA);
+  fprintf(stattrace,"Node id: %s\n",IPA);
+  fprintf(stattrace,"Sent: %d\n",st.sent);
+  fprintf(stattrace,"BadSent: %d\n",st.badsent);
+  fprintf(stattrace,"Received: %d\n",st.received);
+  fprintf(stattrace,"Dropped: %d\n",st.dropped);
+  fprintf(stattrace,"TTLDropped: %d\n",st.ttldropped);
+  fprintf(stattrace,"Spam: %d\n\n\n",st.spam);
+}
+
+
+/*
+ * Entity taht gathers statistics
+ */
+
+entity Statistics(ename driver)
+{
+  int i;
+  NODE_ENTRY nodes[MAX_NODE_PER_DOMAIN];
+  int  top_over_tag,node_count;
+  struct Stat_entry_t Node_stat[MAX_NODE_PER_DOMAIN];
+  int packetsSent=0;
+  int packetsBadSent=0;
+  int packetsReceived=0;
+  int packetsDropped=0;
+  int packetsTTLDropped=0;
+  int packetsSpamDropped=0;
+  int domains=0;
+  int TreeSize=0;
+  int TableSize=0;
+  long IA_bandwidthCost=0;
+  long RIP_bandwidthCost=0;
+  long BGP_bandwidthCost=0;
+  long RIP_table=0;
+  long BGP_table=0;
+
+  // File for gathering detailed statistics for one run
+  stattrace=fopen("../traces/statistics.txt","w");
+
+  // File to gather final statistics and accumulate them over many runs
+  pptrace=fopen("../traces/paper.txt","a");
+
+  for (node_count = 0, top_over_tag = 0; top_over_tag == 0;)
+  {
+    receive( node_to_create tmp_node )
+    {
+      // initialize node table
+      nodes[node_count].node_id = tmp_node.node_id;
+      nodes[node_count].domain_id = tmp_node.domain_id;
+      nodes[node_count].node_type = tmp_node.node_type;
+      Node_stat[node_count].node_id=tmp_node.node_id;
+      node_count ++;
+    }
+    or receive ( top_over to1 )
+    {
+	top_over_tag = 1;
+    }
+  }
+
+  receive(start_simulation ss);
+  receive(num_domains dn)
+  {
+    domains = dn.num;
+  }
+  for(;;)
+  {
+    receive (report_sent rs)
+    {
+      int index;
+      index=Find(Node_stat,node_count,rs.node_id);
+      Node_stat[index].sent++;
+    }
+    or receive (report_badsent rs)
+    {
+      int index;
+      index=Find(Node_stat,node_count,rs.node_id);
+      Node_stat[index].badsent++;
+    }
+    or receive (queue_packet rs)
+    {
+      int index;
+      index=Find(Node_stat,node_count,rs.node_id);
+      if(rs.how==ENQUEUE)
+	Node_stat[index].queued++;
+      else
+	Node_stat[index].queued--;
+    }
+    or receive (report_ttldrop rs)
+    {
+      int index;
+      index=Find(Node_stat,node_count,rs.node_id);
+      Node_stat[index].ttldropped++;
+    }
+    or receive (report_dropped rs)
+    {
+      int index;
+      index=Find(Node_stat,node_count,rs.node_id);
+      Node_stat[index].dropped++;
+    }
+    or receive (report_spam rs)
+    {
+      int index;
+      index=Find(Node_stat,node_count,rs.node_id);
+      Node_stat[index].spam++;
+    }
+    or receive (report_received rs)
+    {
+      int index;
+      index=Find(Node_stat,node_count,rs.node_id);
+      Node_stat[index].received++;
+    }
+    or receive (end_statistics tt)
+    {
+      int i;
+      printf("Statistics is ending domains %d\n",domains);
+      /*
+      for (i=0;i<domains;i++)
+      {
+	receive (IA_bandwidth_cost iac)
+	{
+	  IA_bandwidthCost+=iac.cost;
+	  TreeSize+=iac.tree_size;
+	  TableSize+=iac.table_size;
+	}
+	receive (RIP_bandwidth_cost rip)
+	{
+	  RIP_bandwidthCost+=rip.cost;
+	  RIP_table+=rip.store;
+	}
+      }
+      receive (BGP_bandwidth_cost bgp)
+      {
+	BGP_bandwidthCost+=bgp.cost;
+	BGP_table+=bgp.store;
+      }
+      TreeSize/=domains;
+      TableSize/=domains;
+      RIP_table/=domains;
+      */
+      fprintf(stattrace,"***************** STATISTICS **********************\n");
+      fprintf(stattrace,"** Senders: \n");
+      for(i=0;i<node_count;i++)
+	if(nodes[i].node_type==SENDER)
+	{
+	  Print(Node_stat[i]);
+	  packetsSent+=Node_stat[i].sent;
+	  packetsBadSent+=Node_stat[i].badsent;
+	}
+      fprintf(stattrace,"\n** Receivers:\n");
+      for(i=0;i<node_count;i++)
+	if(nodes[i].node_type==RECEIVER)
+	{
+	  Print(Node_stat[i]);
+	  packetsReceived+=Node_stat[i].received;
+	}
+      fprintf(stattrace,"\n** Routers: \n");
+      for(i=0;i<node_count;i++)
+	if((nodes[i].node_type==ROUTER)||(nodes[i].node_type==ROUTER_BORDER))
+	  Print(Node_stat[i]);
+      fprintf(stattrace,"\n** TCP_Senders:\n");
+      for(i=0;i<node_count;i++)
+	if(nodes[i].node_type==TCP_SENDER)
+	{
+	  Print(Node_stat[i]);
+	  packetsSent+=Node_stat[i].sent;
+	  packetsBadSent+=Node_stat[i].badsent;
+	}
+	fprintf(stattrace,"\n** TCP_Receivers: \n");
+	for(i=0;i<node_count;i++)
+	  if(nodes[i].node_type==TCP_RECEIVER)
+	  {
+	    packetsReceived+=Node_stat[i].received;
+	    Print(Node_stat[i]);
+	  }
+	fprintf(stattrace,"\n*************** TOTAL STATISTICS *******************\n");
+	for(i=0;i<node_count;i++)
+	{
+	  packetsDropped+=Node_stat[i].dropped;
+	  packetsTTLDropped+=Node_stat[i].ttldropped;
+	  packetsSpamDropped+=Node_stat[i].spam;
+	}
+	fprintf(stattrace,"Nodes: %d\n",node_count);
+	fprintf(stattrace,"Total sent: %d\n",packetsSent);
+	fprintf(stattrace,"Total badsent: %d\n",packetsBadSent);
+	fprintf(stattrace,"Total received: %d\n",packetsReceived);
+	fprintf(stattrace,"Total dropped: %d\n",packetsDropped);
+	fprintf(stattrace,"Total TTL dropped: %d\n",packetsTTLDropped);
+	fprintf(stattrace,"Total spam dropped: %d\n",packetsSpamDropped);
+	fprintf(stattrace,"Total IA bandwidth cost: %d\n",IA_bandwidthCost);
+	fprintf(stattrace,"Total RIP bandwidth cost: %d\n",RIP_bandwidthCost);
+	fprintf(stattrace,"Avg tree size: %d\n",TreeSize);
+	fprintf(stattrace,"Avg table size: %d\n",TableSize);
+	fprintf(pptrace,"%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n",
+	node_count,packetsSent,packetsBadSent,packetsReceived,packetsDropped,
+	packetsTTLDropped,packetsSpamDropped,IA_bandwidthCost,TreeSize,TableSize,
+	RIP_bandwidthCost+BGP_bandwidthCost,RIP_table,BGP_table);
+	fprintf(stattrace,"\n*************** END STATISTICS *******************\n");
+      }
+  }
+} // end Statistics

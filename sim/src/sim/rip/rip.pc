@@ -1,0 +1,1069 @@
+/* -*-  Mode:C++; c-basic-offset:2; tab-width:2; indent-tabs-mode:t -*- */
+
+/************************************************************************
+ * File that implements RIP routing algorithm                           *
+ ************************************************************************/
+
+#include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
+#include <assert.h>
+#include <math.h>
+#include "rip.h"
+#include "messages.h"
+#include "ia.h"
+#include "stat.h"
+#include <limits.h>
+
+/*
+ * find_node_index
+ *    Find the index of a given node in Node Table
+ */
+
+int find_node_index( NODE_ENTRY *ptr_table, int table_count, ADDRESS node_id )
+{
+  int i= -1;
+
+  for( i=0; i< table_count; i++)
+    if (node_id == ptr_table[i].node_id)
+      break;
+  if ( i== table_count )
+    return -1;
+  return i;
+}
+
+
+/*
+ * find_rip_node:
+ *    Find the index of a given RIP node in destination field of
+ *    another node's RIP routing table
+ */
+
+ int find_rip_node(ROUTING_ENTRY* rtable, int table_count, ADDRESS find)
+{
+    int i;
+    for(i=0;i<table_count;i++)
+      if (rtable[i].destAddr==find)
+	return i;
+    return -1;
+}
+
+
+/*
+ * add_rip_entry_to_table:
+ *    add routing information to RIP table at initialization
+ */
+
+void add_rip_entry_to_table(NODE_ENTRY *nodes, int node_count, ADDRESS ThisRouter,ROUTING_ENTRY *rentry,int NumNodes)
+{
+  int index, i,j,k=0, dest;
+  // find the desired node
+  index = find_node_index( nodes, node_count, ThisRouter);
+  // alllocate its routing table
+  nodes[index].rtable = (ROUTING_ENTRY *) malloc (node_count * sizeof(ROUTING_ENTRY));
+  if (nodes[index].rtable == NULL)
+  {
+    fprintf(stderr,"RIP: not enough memory for rtable.\n");
+    exit(-1);
+  }
+
+  // copy routing entries one by one, only for nodes in this RIP partition
+  for (i = 0; i < NumNodes; i++)
+  {
+    dest=rentry[i].destAddr;
+    j= find_node_index( nodes, node_count, dest);
+    if (j!=-1)
+    {
+    memcpy(nodes[index].rtable+k, rentry+i, sizeof (ROUTING_ENTRY));
+#ifdef TUNNEL
+    nodes[index].rtable[k].previous_fa = -1;
+#endif
+    k++;
+    }
+  }
+}
+
+
+/*
+ * AcceptRipUnicastRouteQuery:
+ *      Accepts unicast query and returns next hop to destination based on
+ *      based on forwarding table
+ */
+
+void AcceptRipUnicastRouteQuery(FILE *out, message unicast_route_query *msg,
+NODE_ENTRY *ndentry, int node_count, int default_router)
+{
+  ADDRESS nexthop;
+  ADDRESS out_if;
+  ADDRESS egress_router;
+  int cost;
+  int flags;
+
+  // find the next hop either to destination or to default router
+  int i=find_rip_node(ndentry->rtable, node_count, msg->destination);
+  if(i==-1) i = find_rip_node(ndentry->rtable, node_count, default_router);
+  if(i==-1)
+  {
+    send unicast_route{
+      msg->source, msg->destination, NETWORK_UNREACHABLE, ROUTING_RIP_INFINITY,
+      2, NETWORK_UNREACHABLE, -1
+      } to msg->entity_name;
+      return;
+    }
+
+    out_if = ndentry->rtable[i].out_if;
+    nexthop = ndentry->rtable[i].next_router;
+    cost = ndentry->rtable[i].dist;
+    flags  = ndentry->rtable[i].flags;
+    egress_router = ndentry->rtable[i].egress_router;
+
+#ifdef TUNNEL
+    if (flags == ROUTE_TUNNEL)
+      out_if = ndentry->rtable[i].out_if;
+#endif
+
+    out_if = ndentry->rtable[i].out_if;
+     send unicast_route{
+      msg->source, msg->destination, nexthop, cost,flags, nexthop, -1
+      } to msg->entity_name; // Mengqiu changed out_if to nexthop to be compatible with BGP
+}
+
+
+/*
+ * RoutingRIPInitRoutingTable:
+ *     Initialize all entries in node's RIP routing table
+ */
+
+void RoutingRIPInitRoutingTable(NODE_ENTRY *node,
+ROUTING_ENTRY *routeTablePtr, int numNodes, NODE_ENTRY * nodes)
+{
+  int i;
+  clocktype randomTime;
+  randomTime = (clocktype) (( rand() + node->seed) % 10);
+  if ((int)randomTime<0)
+      randomTime=(clocktype)0;
+  node->nextRTBroadcast = simclock() + randomTime;
+  if (routeTablePtr == NULL)
+    return;
+
+  node->triggeredUpdate = 0;
+  node->num_interfaces = 0;
+  // Fill default values in routing table.
+  for (i = 0; i < numNodes; i++)
+  {
+    routeTablePtr[i].lastModified = simclock();
+    routeTablePtr[i].routeChanged = 0;
+    routeTablePtr[i].old_if = -1;
+
+    if (node !=0 )
+    {
+      routeTablePtr[i].dist = routeTablePtr[i].cost;
+    }
+    else
+    {
+      routeTablePtr[i].dist = 0;
+    }
+  }
+}
+
+/*
+ * RoutingRIPInitForwardingTable:
+ *     Initialize all entries in node's forwarding table
+ */
+
+void RoutingRIPInitForwardingTable(NODE_ENTRY *node,
+ROUTING_ENTRY *rTablePtr, int numNodes, ename ia, FILE* riptrace)
+{
+  int i;
+  // Zero out routing table.
+  if (rTablePtr == NULL)
+    return;
+
+  for (i = 0; i < numNodes; i++)
+  {
+    //send routing_message{rTablePtr[i].destAddr, rTablePtr[i].next_router,
+      //rTablePtr[i].out_if,node->node_id} to ia;
+  }
+}
+
+/*
+ * RoutingRIPBuildHeader:
+ *     Build RIP header
+ */
+
+RoutingRIPHeader
+RoutingRIPBuildHeader(ADDRESS sourceAddr, ADDRESS destAddr, int payloadSize)
+{
+  RoutingRIPHeader header;
+
+  header.sourceAddr = sourceAddr;
+  header.destAddr = destAddr;
+  header.payloadSize = payloadSize;
+
+  return header;
+}
+
+
+/*
+ * RoutingRIPPrintBroadcastRoutingTable:
+ *      Used for debugging, prints all entries in broadcast message
+ */
+
+void RoutingRIPPrintBroadcastRoutingTable(NODE_ENTRY *node,
+RoutingRIPBroadcastRoutingTableRow *neighRTPtr, int numOfRTEntries, FILE* riptrace)
+{
+  int i;
+  char IPA[17];
+
+  printIPAddress(node->node_id, IPA);
+  fprintf(riptrace, "Node %ld's broadcast routing table.\n", node->node_id);
+
+  for (i = 0; i < numOfRTEntries; i++)
+    fprintf(riptrace,"\tDest[%d]: NextHop:%d  Dist:%d\n", neighRTPtr[i].destAddr,
+    neighRTPtr[i].nextHop, neighRTPtr[i].dist);
+}
+
+
+/*
+ * RoutingRIPPrintRoutingTable:
+ *      Used for debugging, prints all entries in routing table
+ */
+
+void RoutingRIPPrintRoutingTable(NODE_ENTRY *node,
+ROUTING_ENTRY *routeTablePtr, int numNodes, FILE* riptrace)
+{
+  int i;
+  char IPA1[17],IPA2[17];
+
+  printIPAddress(node->node_id, IPA1);
+
+  fprintf(riptrace,"Node %s's routing table at time %d.\n", IPA1, (int)(simclock()/(float)TU_SEC));
+
+  for (i = 0; i < numNodes; i++)
+  {
+    printIPAddress(routeTablePtr[i].destAddr,IPA1);
+    printIPAddress(routeTablePtr[i].next_router,IPA2);
+    fprintf(riptrace,"\tDest[%s]: NextHop:%s  \tDist:%d \tInt:%d\n",
+    IPA1, IPA2, routeTablePtr[i].dist,  routeTablePtr[i].out_if);
+  }
+}
+
+
+/*
+ * RoutingRIPBroadcastTriggerUpdate:
+ *      Sends trigger update to all neighbors
+ */
+
+void RoutingRIPBroadcastTriggerUpdate(NODE_ENTRY *node,
+ROUTING_ENTRY *routeTablePtr, int numNodes,
+RoutingRIPBroadcastRoutingTableRow ** broadcastRouteTablePtr,
+NODE_ENTRY * nodes, ename bgp, FILE* riptrace, int default_router, int* size, int* number)
+{
+  RoutingRIPHeader header;
+  int num=0;
+  int RTIndex, i, j;
+  int currentBroadcastRTIndex;
+  int broadcastRTSize;
+  clocktype delay = 0;
+  RTIndex = j = 0;
+  pc_free(*broadcastRouteTablePtr);
+  *broadcastRouteTablePtr = (RoutingRIPBroadcastRoutingTableRow *)
+  pc_malloc(numNodes * sizeof(RoutingRIPBroadcastRoutingTableRow));
+  if (*broadcastRouteTablePtr == NULL)
+  {
+    fprintf(stderr, "RIP: No more memory\n");
+    assert(0);
+  }
+
+  // Broadcast the triggered updates.
+  while (j < numNodes)
+  {
+    memset((void*)*broadcastRouteTablePtr, 0, (numNodes * ROUTING_RIP_BROADCAST_RT_ENTRY_SIZE));
+    currentBroadcastRTIndex = 0;
+    broadcastRTSize = 0;
+    RTIndex = j;
+
+    // select only changed routes and try to break the info into smaller packet size
+    while (((broadcastRTSize + ROUTING_RIP_BROADCAST_RT_ENTRY_SIZE)
+    <= ROUTING_RIP_MAX_BROADCAST_RT_SIZE) && (j < numNodes))
+    {
+      if (routeTablePtr[RTIndex].routeChanged == 1)
+      {
+	(*broadcastRouteTablePtr)[currentBroadcastRTIndex].destAddr = routeTablePtr[RTIndex].destAddr;
+	(*broadcastRouteTablePtr)[currentBroadcastRTIndex].nextHop = routeTablePtr[RTIndex].next_router;
+	(*broadcastRouteTablePtr)[currentBroadcastRTIndex].dist = routeTablePtr[RTIndex].dist;
+	broadcastRTSize += ROUTING_RIP_BROADCAST_RT_ENTRY_SIZE;
+	routeTablePtr[RTIndex].routeChanged = 0;
+	(*size)+=2*sizeof(ADDRESS);
+	currentBroadcastRTIndex++;
+	// if route has changed update BGP layer also
+	if(node->node_type==ROUTER_BORDER){
+	  send rip_route{node->node_id, routeTablePtr[RTIndex].destAddr,
+	    routeTablePtr[RTIndex].next_router,
+	    routeTablePtr[RTIndex].dist, routeTablePtr[RTIndex].out_if
+	    } to bgp;
+      }
+    }
+    j++;
+    RTIndex = j;
+  }
+  if (broadcastRTSize > 0)
+  {
+    // Build routing table packet.
+    header = RoutingRIPBuildHeader(node->node_id, ANY_DEST, broadcastRTSize);
+    delay += (clocktype) (APP_DELAY);
+    // Send to neighbors.
+    // here send with high priority
+    // Send each chunk separately.
+    for (i=0;i<numNodes;i++)
+      if (routeTablePtr[i].dist==1)
+      {
+	num++;
+	send update_routing_table{
+	  node->node_id, routeTablePtr[i].next_router, header,
+	  *broadcastRouteTablePtr, currentBroadcastRTIndex
+	  } to self after delay;
+      }
+      (*size)+=20;          // add size of IP header
+      (*size)*=num;         // multiply with number of broadcasts sent
+      (*number)+=num;
+    }
+  }
+  node->triggeredUpdate = 0;
+
+  if(node->node_type==ROUTER_BORDER)
+  {
+    if(default_router>=0)
+    {
+      RTIndex = find_rip_node(node->rtable, numNodes, default_router);
+      send rip_route{node->node_id, DEFAULT_ADDRESS,
+	node->rtable[RTIndex].next_router,
+	node->rtable[RTIndex].dist, node->rtable[RTIndex].out_if
+	} to bgp;
+      }
+      else if(default_router==-2)
+      {
+	send rip_route{node->node_id, DEFAULT_ADDRESS, -1,
+	  ROUTING_RIP_INFINITY, -1
+	  } to bgp;
+      }
+   }
+}
+
+
+/*
+ * RoutingRIPBroadcastRoutingTable:
+ *      Broadcast routing table to neighbors
+ */
+
+void RoutingRIPBroadcastRoutingTable(NODE_ENTRY *node,
+ROUTING_ENTRY *routeTablePtr, int numNodes,
+RoutingRIPBroadcastRoutingTableRow * broadcastRouteTablePtr,
+NODE_ENTRY * nodes, ename bgp, FILE* riptrace, int default_router,long* size,int* number)
+{
+  RoutingRIPHeader header;
+  int RTIndex;
+  int currentBroadcastRTIndex;
+  int broadcastRTSize;
+  clocktype randomTime;
+  clocktype delay = 0;
+  clocktype tmpNum;
+  int i, j, timestr;
+  char IPA[17];
+  int num=0, one_size=0;
+  RTIndex = j = 0;
+
+  timestr=(int)(simclock()/(float)TU_SEC);
+
+  printIPAddress(node->node_id,IPA);
+  fprintf(riptrace, "\nBroadcasting routing table, node %s time %d \n",IPA, timestr);
+
+  if (broadcastRouteTablePtr != NULL)
+    pc_free(broadcastRouteTablePtr);
+  broadcastRouteTablePtr = (RoutingRIPBroadcastRoutingTableRow *)
+  pc_malloc(numNodes * sizeof(RoutingRIPBroadcastRoutingTableRow));
+
+  if (broadcastRouteTablePtr == NULL)
+  {
+    fprintf(stderr, "RIP: No more memory\n");
+    assert(0);
+  }
+  while (j < numNodes)
+  {
+    memset((void *)broadcastRouteTablePtr, 0, (numNodes * ROUTING_RIP_BROADCAST_RT_ENTRY_SIZE));
+    currentBroadcastRTIndex = 0;
+    broadcastRTSize = 0;
+    RTIndex = j;
+    // deivide the info into smaller packets
+    while (((broadcastRTSize + ROUTING_RIP_BROADCAST_RT_ENTRY_SIZE)
+    <=  ROUTING_RIP_MAX_BROADCAST_RT_SIZE) && (j < numNodes))
+    {
+      broadcastRouteTablePtr[currentBroadcastRTIndex].destAddr = routeTablePtr[RTIndex].destAddr;
+      broadcastRouteTablePtr[currentBroadcastRTIndex].nextHop = routeTablePtr[RTIndex].next_router;
+      broadcastRouteTablePtr[currentBroadcastRTIndex].dist = routeTablePtr[RTIndex].dist;
+      broadcastRTSize += ROUTING_RIP_BROADCAST_RT_ENTRY_SIZE;
+      one_size+=2*sizeof(ADDRESS);
+      if(node->node_type==ROUTER_BORDER){
+	send rip_route{node->node_id, routeTablePtr[RTIndex].destAddr,
+	  routeTablePtr[RTIndex].next_router,
+	  routeTablePtr[RTIndex].dist, routeTablePtr[RTIndex].out_if
+	  } to bgp;
+    }
+    j++;
+    RTIndex = j;
+    currentBroadcastRTIndex++;
+  }
+  if (broadcastRTSize > 0)
+  {
+    header = RoutingRIPBuildHeader(node->node_id, ANY_DEST, broadcastRTSize);
+    delay += (clocktype) (APP_DELAY);
+
+    for (i=0;i<numNodes;i++)
+      if (routeTablePtr[i].dist==1)
+      {
+	num++;
+	send update_routing_table{
+	  node->node_id, routeTablePtr[i].next_router, header,
+	  broadcastRouteTablePtr, currentBroadcastRTIndex
+	  } to self after delay;
+      }
+     one_size+=20;            // add size of IP header
+     one_size*=num;           // multiply by number of broadcasts sent
+     (*size)+=one_size;
+     (*number)+=num;
+    }
+  }
+
+  // Broadcast after an interval.  Use random time to avoid
+  // synchronization.
+  randomTime = (clocktype) ((rand() + node->seed) % ROUTING_RIP_RANDOM_TIMER);
+  tmpNum = (clocktype) (ROUTING_RIP_BC_TIMER);
+  node->nextRTBroadcast = simclock() + tmpNum + randomTime;
+  send broadcast_routing_table{node->node_id} to self after (tmpNum+randomTime);
+  if(node->node_type==ROUTER_BORDER)
+  {
+    if(default_router>=0)
+    {
+      RTIndex = find_rip_node(node->rtable, numNodes, default_router);
+      send rip_route{node->node_id, DEFAULT_ADDRESS,
+	node->rtable[RTIndex].next_router,
+	node->rtable[RTIndex].dist, node->rtable[RTIndex].out_if
+	} to bgp;
+     }
+    else if(default_router==-2)
+    {
+      send rip_route{ node->node_id, DEFAULT_ADDRESS,
+	-1, ROUTING_RIP_INFINITY, -1
+	} to bgp;
+    }
+  }
+}
+
+
+/*
+ * RoutingRIPHandleRoutingTableTO:
+ *      Handles the timout of an entry in the routing table
+ */
+
+void RoutingRIPHandleRoutingTableTO(NODE_ENTRY *node,
+ROUTING_ENTRY *routeTablePtr, int numNodes)
+{
+  int i;
+  int changed = 0;
+
+  // Check each routing table entry to see if there is a timeout.
+  for (i = 0; i < numNodes; i++)
+  {
+    // Check if old routing information to detect links going down.
+    if (((simclock() - routeTablePtr[i].lastModified)
+    >= ROUTING_RIP_TIMEOUT) && (i != node->node_id))
+    {
+      // If INFINITY to begin with, no timeout since route
+      // is unreachable already.  If not INFINITY, then
+      // route is now unreachable.
+      if (routeTablePtr[i].dist != ROUTING_RIP_INFINITY)
+      {
+	routeTablePtr[i].dist = ROUTING_RIP_INFINITY;
+	routeTablePtr[i].lastModified = simclock();
+	routeTablePtr[i].routeChanged = 1;
+	changed = 1;
+      }
+    }
+  }
+  // Trigger routing table updates if routing information changed.
+  if (changed == 1)
+    RoutingRIPHandleRouteChange(node, routeTablePtr);
+}
+
+/*
+ * RoutingRIPUpdateRoutingTable:
+ *      Handle the routing update received from a neighbor
+ */
+
+void RoutingRIPUpdateRoutingTable(NODE_ENTRY *node, ADDRESS neighborAddr,
+int numOfRTEntries, ROUTING_ENTRY *routeTablePtr,
+RoutingRIPBroadcastRoutingTableRow *NRT, ename creator, FILE* riptrace,
+ename ia, int node_count)
+{
+  int i, na;
+  int destAddr, dAddr;
+  int changed = 0;
+  char IPA[17], IPS[17], IPD[17];
+
+  RoutingRIPBroadcastRoutingTableRow *neighRTPtr =
+  (RoutingRIPBroadcastRoutingTableRow *)
+  pc_malloc(numOfRTEntries * sizeof(RoutingRIPBroadcastRoutingTableRow));
+  memcpy(neighRTPtr, NRT, numOfRTEntries * sizeof(RoutingRIPBroadcastRoutingTableRow));
+
+  // Update the routing table.
+  for (i = 0; i < numOfRTEntries; i++)
+  {
+    dAddr = neighRTPtr[i].destAddr;
+
+    if (neighRTPtr[i].nextHop == node->node_id && dAddr!= node->node_id)
+    {
+      // Split horizon with poisoned reverse.
+      neighRTPtr[i].dist = ROUTING_RIP_INFINITY;
+    }
+    else
+    {
+      // Update hop count since hop count was not incremented
+      // at the neighbor.
+      if (neighRTPtr[i].dist < ROUTING_RIP_INFINITY)
+	neighRTPtr[i].dist++;
+    }
+
+    // Update table if found better metric or if the neighbor
+    // is the next hop.
+    destAddr=find_rip_node(node->rtable,node_count,dAddr);
+    if (destAddr==-1)
+      continue;
+    if ((neighRTPtr[i].dist < routeTablePtr[destAddr].dist)
+    || ((neighRTPtr[i].dist == routeTablePtr[destAddr].dist) && (neighborAddr<routeTablePtr[destAddr].next_router))
+    ||  ((neighborAddr == routeTablePtr[destAddr].next_router && neighRTPtr[i].dist != routeTablePtr[destAddr].dist)))
+    {
+      printIPAddress(node->node_id, IPA);
+      printIPAddress(neighborAddr, IPS);
+      printIPAddress(dAddr, IPD);
+      fprintf(riptrace, "TIME: %d Node %s got update from %s updating route to node %s \n",
+      (int)(simclock()/(float)TU_SEC), IPA, IPS, IPD);
+      routeTablePtr[destAddr].lastModified = simclock();
+
+      if (neighRTPtr[i].dist != routeTablePtr[destAddr].dist)
+      {
+	routeTablePtr[destAddr].routeChanged = 1;
+	changed = 1;
+      }
+      printIPAddress(routeTablePtr[destAddr].next_router, IPA);
+      fprintf(riptrace,"\tDistance was %d using hop %s outif %d",
+      routeTablePtr[destAddr].dist,IPA,routeTablePtr[destAddr].out_if);
+      routeTablePtr[destAddr].dist = neighRTPtr[i].dist;
+      routeTablePtr[destAddr].next_router = neighborAddr;
+      if (neighRTPtr[i].dist == ROUTING_RIP_INFINITY)
+	  routeTablePtr[destAddr].out_if = -2;
+      else
+      {
+	na = find_rip_node(routeTablePtr,node_count, neighborAddr);
+	routeTablePtr[destAddr].out_if = routeTablePtr[na].out_if;
+      }
+      printIPAddress(routeTablePtr[destAddr].next_router,IPA);
+      fprintf(riptrace, " now is %d next hop is %s outif %d\n",routeTablePtr[destAddr].dist,
+      IPA, routeTablePtr[destAddr].out_if);
+      //send routing_message{
+	//dAddr,routeTablePtr[destAddr].next_router,
+	//routeTablePtr[destAddr].out_if,node->node_id
+	//} to ia;
+      //fprintf(riptrace, "Sending route from %d to %d next %d int %d \n",
+      //node->node_id,dAddr,routeTablePtr[destAddr].next_router,routeTablePtr[destAddr].out_if);
+    }
+    else
+    {
+     /*
+      printIPAddress(node->node_id, IPA);
+      printIPAddress(neighborAddr, IPS);
+      printIPAddress(dAddr, IPD);
+      fprintf(riptrace, "TIME: %d Node %s got update from %s not updating route to node %s\n",
+      (int)(simclock()/(float)TU_SEC),IPA, IPS, IPD);
+      printIPAddress(routeTablePtr[destAddr].next_router, IPA);
+      fprintf(riptrace,"\tDistance was %d using hop %s",routeTablePtr[destAddr].dist, IPA);
+      printIPAddress(neighborAddr, IPA);
+      fprintf(riptrace, " now is %d next hop is %s\n",neighRTPtr[i].dist, IPA);
+      */
+    }
+  }
+
+  // Trigger routing table updates if routing information changed.
+  if (changed == 1)
+  {
+    RoutingRIPHandleRouteChange(node, routeTablePtr);
+  }
+  pc_free(neighRTPtr);
+}
+
+
+/*
+ * RoutingRIPHandleRouteChange:
+ *      Inform the neighbors about the route change
+ */
+
+void RoutingRIPHandleRouteChange(NODE_ENTRY *node, ROUTING_ENTRY *routeTablePtr)
+{
+  clocktype randomTime;
+  clocktype timeDiff;
+
+  timeDiff = node->nextRTBroadcast - simclock();
+
+  // Don't broadcast route change to neighbor if routing table
+  // is going to be broadcasted soon anyway.
+
+  if (timeDiff >= ROUTING_RIP_TRIGGER_UPDATE_TIMER)
+  {
+    if (node->triggeredUpdate == 0)
+    {
+      randomTime = (clocktype) ((rand() + node->seed) % ROUTING_RIP_TRIGGER_UPDATE_TIMER);
+
+      // Trigger update at random time to avoid synchronization.
+      node->triggeredUpdate = 1;
+      send trigger_update{
+	node->node_id
+	} to self after randomTime;
+    }
+  }
+}
+
+/*
+ * SetUpInterfaces:
+ *      Assign numbers to router interfaces
+ */
+
+void SetUpInterfaces(NODE_ENTRY *node, ROUTING_ENTRY *routeTable,
+int numNodes, NODE_ENTRY * nodes, int* num)
+{
+  int i,j=0;
+  for(i=0;i<numNodes;i++)
+  {
+    if (routeTable[i].dist==1)
+    {
+      routeTable[i].out_if=j++;
+    }
+    else
+      routeTable[i].out_if=-1;
+  }
+  node->num_interfaces=j;
+  (*num)+=j;
+  for(i=0;i<numNodes;i++)
+  {
+    if (routeTable[i].dist!=1 && routeTable[i].next_router>=0)
+    {
+      j=find_rip_node(node->rtable, numNodes, routeTable[i].next_router);
+      if(j!=-1)
+      {
+	routeTable[i].out_if=routeTable[j].out_if;
+      }
+    }
+  }
+  return;
+}
+
+// entity for RIP routing
+entity RIP(ename creator, int idnum, int trace_level, ename stat)
+{
+  int node_count, NumNodes;
+  NODE_ENTRY nodes[MAX_NODE_PER_DOMAIN];
+  RoutingRIPBroadcastRoutingTableRow * brt[MAX_NODE_PER_DOMAIN], *trt[MAX_NODE_PER_DOMAIN];
+  int i, top_over_tag, numfailures, curfail;
+  ename	channel, client, bgp,ia;
+  int index, cost, costs[MAX_INTERFACE_NUM];
+  int num_links=0;
+  ADDRESS nexthop, interfaces[MAX_INTERFACE_NUM];
+  FILE 	*out = NULL;
+  FILE 	*fail = NULL;
+  FILE *riptrace = NULL;
+  char IPA[17], tempA[30], tempB[30];
+
+  int failed = 0;
+  int failA[100], failB[100], failtime[100];
+  int lastRefreshInterval=0;
+
+  char filename[50];
+  int default_router;
+
+  int num_changes=0;
+  int trigger_size=0;
+  int num_trigger_updates=0, num_routing_updates=0;
+  long broadcast_size=0;
+
+  sprintf(filename, "../traces/rip_%d",idnum);
+  riptrace = fopen(filename, "w");
+  fail = fopen("../data/fail.txt", "r");
+  i=0;
+
+  // open the file that contains info about failed links
+  while(!feof(fail))
+  {
+    fscanf(fail,"%d",&failtime[i]);
+    fscanf(fail,"%s",tempA);
+    fscanf(fail,"%s",tempB);
+    failA[i]=parseIPAddress(tempA);
+    failB[i]=parseIPAddress(tempB);
+    //printf("Should fail between %s and %s, parsed %d and %d\n", tempA, tempB, failA[i], failB[i]);
+    i++;
+  }
+  numfailures=i-1;
+  curfail=0;
+
+  // zero out routing tables
+  for(i=0;i<MAX_NODE_PER_DOMAIN;i++)
+  {
+    nodes[i].rtable=0;
+  }
+
+  // receive node assignment from driver
+  for (node_count = 0, top_over_tag = 0; top_over_tag == 0;)
+  {
+    receive( node_to_create tmp_node )
+    {
+      //printf("Rip got ntc %u\n",tmp_node.node_id);
+      nodes[node_count].node_id = tmp_node.node_id;
+      nodes[node_count].domain_id = tmp_node.domain_id;
+      nodes[node_count].node_type = tmp_node.node_type;
+      nodes[node_count].seed = rand()/ROUTING_RIP_RANDOM_TIMER;
+      node_count ++;
+    }
+    or receive ( top_over to1 )
+    {
+      top_over_tag = 1;
+    }
+  }
+
+  if ( node_count >  MAX_NODE_PER_DOMAIN )
+  {
+    fprintf(stderr, "RIP %d: Can't simulate %d nodes in this partition\n", idnum, node_count);
+    exit( -1 );
+  }
+  fprintf(riptrace,"Nodes %d\n",node_count);
+  for(i=0;i<node_count;i++)
+  {
+    printIPAddress(nodes[i].node_id, IPA);
+    fprintf(riptrace,"Node %s\n",IPA);
+  }
+  // receive local communication topology from driver
+  for (top_over_tag = 0; top_over_tag == 0;)
+  {
+    receive(local_entity le1)
+    {
+      switch (le1.proto_id)
+      {
+	case IPPROTO_CHANNEL:
+	  channel = le1.entity_name;
+	  break;
+	case IPPROTO_BGP:             //for injecting routes to BGP
+	  bgp = le1.entity_name;
+	  break;
+	case IPPROTO_IA:              //for SAVE algorithm
+	  ia = le1.entity_name;
+	  break;
+      }
+    }
+    or receive( top_over to1 )
+    {
+      top_over_tag = 1;
+    }
+  }
+
+  // receive routing table entries
+  for (top_over_tag = 0; top_over_tag == 0;)
+  {
+    receive (add_routing_entry are1)
+    {
+      int i;
+      ROUTING_ENTRY rentry[MAX_NODE_NUMBER];
+      memcpy(rentry, are1.rentry, are1.NumNodes * sizeof (ROUTING_ENTRY));
+      NumNodes = are1.NumNodes;
+      add_rip_entry_to_table(nodes, node_count, are1.ThisRouter,rentry,are1.NumNodes);
+    }
+    or receive (top_over to1)
+    {
+      top_over_tag = 1;
+    }
+  }
+
+  for(i=0;i<node_count;i++)
+    RoutingRIPInitRoutingTable(&nodes[i],nodes[i].rtable,node_count, nodes);
+
+  for(i=0;i<node_count;i++)
+    SetUpInterfaces(&nodes[i],nodes[i].rtable,node_count,nodes, &num_links);
+
+  num_links/=2;
+  for(i=0;i<node_count;i++)
+    RoutingRIPInitForwardingTable(&nodes[i],nodes[i].rtable,node_count,ia,riptrace);
+
+  //send top_over{} to ia;
+
+  default_router = -1;
+  send ready{} to creator;
+
+  receive (start_sim ss)
+
+  send route_update{} to self after ROUTING_RIP_TIMEOUT;
+
+  send link_failed {} to self after LINK_FAILURE_DELAY;
+
+  for(i = 0; i< node_count; i++)
+    send broadcast_routing_table{ nodes[i].node_id } to self after nodes[i].nextRTBroadcast;
+
+  while (1)
+  {
+    for(i=0;i<node_count;i++)
+    {
+      // check for timeout
+      RoutingRIPHandleRoutingTableTO(&nodes[i],nodes[i].rtable,node_count);
+    }
+
+    receive(broadcast_routing_table bt)
+    {
+      for(i=0; i<node_count;i++)
+      {
+	if(nodes[i].node_id==bt.target)
+	{
+	  RoutingRIPBroadcastRoutingTable(&nodes[i],nodes[i].rtable,node_count,
+	  brt[i], nodes, bgp, riptrace, default_router,&broadcast_size,&num_routing_updates);
+	  break;
+	}
+      }
+    }
+    or receive (route_update ru)
+    {
+      lastRefreshInterval=simclock();
+      send route_update{} to self after ROUTING_RIP_TIMEOUT;
+    }
+    or receive (unicast_route_query urq)
+    {
+      message unicast_route_query unicastquery = urq;
+      index = find_node_index( nodes, node_count, unicastquery.source);
+      AcceptRipUnicastRouteQuery(out, &unicastquery, &(nodes[index]), node_count, default_router);
+    }
+    or receive (incoming_route_query urq)
+    {
+      message incoming_route_query inquery = urq;
+      inquery.entity_name = self;
+      //send inquery to ia;
+      receive (incoming_route ir)
+      {
+	send ir to urq.entity_name;
+      }
+    }
+    or receive (update_routing_table urt)
+    {
+      double failure = (double) rand()/RAND_MAX;
+      int index;
+      for(index=0;index<node_count;index++)
+	if(nodes[index].node_id==urt.target)
+	  break;
+      if (failure > MESSAGE_LOSS_PROBABILITY)
+	RoutingRIPUpdateRoutingTable(&nodes[index], urt.sender,
+	urt.num,nodes[index].rtable, urt.brt, creator, riptrace, ia,node_count);
+    }
+    or receive (link_failed lf)
+    {
+      int target=-1, dest=-1;
+      int idest=-1,itarget=-1;
+      for(i=0; i<node_count; i++)
+      {
+	if(nodes[i].node_id==failA[curfail])
+	{
+	  target = i;
+	  break;
+	}
+      }
+      for(i=0; i<node_count; i++)
+      {
+	if(nodes[i].node_id==failB[curfail])
+	{
+	  dest = i;
+	  break;
+	}
+      }
+      if (target==-1||dest==-1)
+      {
+	curfail++;
+	send link_failed {} to self after LINK_FAILURE_DELAY;
+	continue;
+      } 
+      if((target!=dest) && (curfail<numfailures && failtime[curfail]*TU_SEC<simclock()))
+      {
+	idest=find_rip_node(nodes[target].rtable,node_count,failB[curfail]);
+	itarget=find_rip_node(nodes[dest].rtable,node_count,failA[curfail]);
+	if(nodes[target].rtable[idest].dist == 1)
+	{
+	  for (i=0;i<node_count;i++)
+	    RoutingRIPPrintRoutingTable(&nodes[i], nodes[i].rtable,node_count, riptrace);
+	  printIPAddress(failA[curfail],tempA);
+	  printIPAddress(failB[curfail],tempB);
+	  fprintf(riptrace, "TIME: %d Failing link between %s and %s \n",
+	  (int)(simclock()/(float)TU_SEC), tempA, tempB);
+	  printf("TIME: %d Failing link between %s and %s \n",
+	  (int)(simclock()/(float)TU_SEC), tempA, tempB);
+	  //send failed_link{failA[curfail],failB[curfail]} to ia;
+	  num_changes++;
+	  send Upcall {
+	    FAILED, ROUTER, self, failA[curfail], failB[curfail], -1,simclock()
+	    } to creator;
+	  for(i=0;i<node_count;i++)
+	    if (nodes[target].rtable[i].next_router==failB[curfail])
+	    {
+	      // set the distance to destination to infinity and inform SAVE
+	      nodes[target].rtable[i].dist = ROUTING_RIP_INFINITY;
+	      nodes[target].rtable[i].old_if = nodes[target].rtable[i].out_if;
+	      nodes[target].rtable[i].out_if = NETWORK_UNREACHABLE;
+	      nodes[target].rtable[i].routeChanged = 1;
+	      nodes[target].rtable[i].lastModified = simclock();
+	      //send routing_message{nodes[target].rtable[i].destAddr,
+		//nodes[target].rtable[i].next_router,nodes[target].
+		//rtable[i].out_if,nodes[target].node_id
+		//} to ia;
+	    }
+	  RoutingRIPBroadcastTriggerUpdate(&nodes[target],
+	  nodes[target].rtable, node_count, &brt[target],
+	  nodes,bgp,riptrace,default_router,&trigger_size, &num_trigger_updates);
+	  for(i=0;i<node_count;i++)
+	    if (nodes[dest].rtable[i].next_router==failA[curfail])
+	    {
+	      // set the distance to destination to infinity and inform SAVE
+	      nodes[dest].rtable[i].dist = ROUTING_RIP_INFINITY;
+	      nodes[dest].rtable[i].old_if = nodes[dest].rtable[i].out_if;
+	      nodes[dest].rtable[i].out_if = NETWORK_UNREACHABLE;
+	      nodes[dest].rtable[i].routeChanged = 1;
+	      nodes[dest].rtable[i].lastModified = simclock();
+	      //send routing_message{nodes[dest].rtable[i].destAddr,
+		//nodes[dest].rtable[i].next_router,
+		//nodes[dest].rtable[i].out_if,nodes[dest].node_id
+		//} to ia;
+	    }
+	  RoutingRIPBroadcastTriggerUpdate(&nodes[dest],nodes[dest].rtable,node_count,
+	  &brt[dest], nodes, bgp,riptrace,default_router,&trigger_size, &num_trigger_updates);
+	  curfail++;
+	}
+	else if (0)   //if(nodes[target].rtable[idest].dist == ROUTING_RIP_INFINITY)
+	{
+	  // link has failed and needs to be recovered
+	  for (i=0;i<node_count;i++)
+	    RoutingRIPPrintRoutingTable(&nodes[i], nodes[i].rtable,node_count, riptrace);
+	  fprintf(riptrace, "TIME: %d Recovering link between %d and %d \n",
+	  (int)(simclock()/(float)TU_SEC), failA[curfail], failB[curfail]);
+	  //send recovered_link{failA[curfail],failB[curfail]} to ia;
+	  num_changes++;
+	  send Upcall {
+	    RECOVERED, ROUTER, self, failA[curfail],
+	    failB[curfail], -1,simclock()} to creator;
+	  nodes[target].rtable[idest].dist = 1;
+	  nodes[target].rtable[idest].next_router = failB[curfail];
+	  if (nodes[target].rtable[idest].old_if!=-1)
+	  {
+	    nodes[target].rtable[idest].out_if = nodes[target].rtable[idest].old_if;
+	  }
+	  else
+	    nodes[target].rtable[idest].out_if = nodes[target].num_interfaces++;
+	  nodes[target].rtable[idest].routeChanged = 1;
+	  nodes[target].rtable[idest].lastModified = simclock();
+	  RoutingRIPBroadcastTriggerUpdate(&nodes[target],
+	  nodes[target].rtable, node_count, &brt[target], nodes, bgp,riptrace,
+	  default_router,&trigger_size, &num_trigger_updates);
+	  //send routing_message{
+	    //failB[curfail],nodes[target].rtable[idest].next_router,
+	    //nodes[target].rtable[idest].out_if,failA[curfail]
+	    //} to ia;
+	  nodes[dest].rtable[itarget].dist = 1;
+	  nodes[dest].rtable[itarget].next_router = failA[curfail];
+	  if (nodes[dest].rtable[itarget].old_if!=-1)
+	    nodes[dest].rtable[itarget].out_if = nodes[dest].rtable[itarget].old_if;
+	  else
+	    nodes[dest].rtable[itarget].out_if = nodes[dest].num_interfaces++;
+	  nodes[dest].rtable[itarget].routeChanged = 1;
+	  nodes[dest].rtable[itarget].lastModified = simclock();
+	  RoutingRIPBroadcastTriggerUpdate(&nodes[dest],nodes[dest].rtable,node_count,
+	  &brt[dest], nodes, bgp,riptrace,default_router,&trigger_size, &num_trigger_updates);
+	  //send routing_message{
+	    //failA[curfail],nodes[dest].rtable[itarget].next_router,
+	    //nodes[dest].rtable[itarget].out_if,failB[curfail]
+	    //} to ia;
+	  curfail++;
+	}
+      }
+      send link_failed {} to self after LINK_FAILURE_DELAY;
+    }
+    or receive (trigger_update tu)
+    {
+      int index;
+      for(index=0;index<node_count; index++)
+	if(nodes[index].node_id==tu.target)
+	  break;
+      RoutingRIPBroadcastTriggerUpdate(&nodes[index], nodes[index].rtable,
+      node_count, &brt[index],nodes, bgp, riptrace, default_router,
+      &trigger_size, &num_trigger_updates);
+    }
+    or receive(bgp_default_route bdr)
+    {
+      int next=-1;
+      if (default_router!=bdr.exit_router)
+      {
+	default_router = bdr.exit_router;
+	for (i=0;i<node_count;i++)
+	{
+	  next=find_rip_node(nodes[i].rtable, node_count, default_router);
+	  //if (next!=-1)
+	    //send routing_message{
+	      //DEFAULT_ADDRESS, nodes[i].rtable[next].next_router,
+	      //nodes[i].rtable[next].out_if, nodes[i].node_id
+	      //} to ia;
+	  //else
+	    //send routing_message{
+	      //DEFAULT_ADDRESS, -1, -2, nodes[i].node_id
+	      //} to ia;
+	}
+      }
+    }
+    or receive(invalid_default ind)
+    {
+      default_router = -2;
+    }
+    or receive (Terminate tt)
+    {
+      int sum=0, j;
+      char a[80];
+      ctoa(simclock(),a);
+      for (i=0;i<node_count;i++)
+      {
+	for(j=0;j<node_count;j++)
+	  sum+=nodes[i].rtable[j].dist;
+	RoutingRIPPrintRoutingTable(&nodes[i],nodes[i].rtable, node_count, riptrace);
+      }
+      send RIP_bandwidth_cost{idnum,trigger_size+broadcast_size,node_count*2*sizeof(ADDRESS)} to stat;
+      /*
+      fprintf(riptrace, "\n\n\nNumber of topology changes %d\n",num_changes);
+      fprintf(riptrace, "Number of nodes %d\n",node_count);
+      fprintf(riptrace, "Number of links %d\n",num_links);
+      fprintf(riptrace, "\n\nNumber of trigger messages sent %d\n",num_trigger_updates);
+      fprintf(riptrace, "\tPer node %f\n",(float)num_trigger_updates/node_count);
+      fprintf(riptrace, "\tPer link %f\n",(float)num_trigger_updates/num_links);
+      fprintf(riptrace, "\tPer topology change %f\n",(float)num_trigger_updates/((num_changes==0)?1:num_changes));
+      fprintf(riptrace, "\n\nMemory requirement %d bytes\n",trigger_size);
+      fprintf(riptrace, "\tPer node %f bytes\n",(float)trigger_size/node_count);
+      fprintf(riptrace, "\tPer link %f bytes\n",(float)trigger_size/num_links);
+      fprintf(riptrace, "\tPer topology change %f bytes\n",(float)trigger_size/((num_changes==0)?1:num_changes));
+      fprintf(riptrace, "\n\nAverage size of trigger message is %f bytes \n",(float)trigger_size/num_routing_updates);
+      fprintf(riptrace, "\n\nNumber of broadcast messages sent %d\n",num_routing_updates);
+      fprintf(riptrace, "\tPer node %f\n",(float)num_routing_updates/node_count);
+      fprintf(riptrace, "\tPer link %f\n",(float)num_routing_updates/num_links);
+      fprintf(riptrace, "\tPer topology change %f\n",(float)num_routing_updates/((num_changes==0)?1:num_changes));
+      fprintf(riptrace, "\n\nMemory requirement %d bytes\n",broadcast_size);
+      fprintf(riptrace, "\tPer node %f\n",(float)(broadcast_size)/node_count);
+      fprintf(riptrace, "\tPer link %f\n",(float)(broadcast_size)/num_links);
+      fprintf(riptrace, "\tPer topology change %f\n",(float)(broadcast_size)/((num_changes==0)?1:num_changes));
+      fprintf(riptrace, "\n\nAverage size of broadcast is %f bytes \n",(float)(broadcast_size)/num_routing_updates);
+      fprintf(riptrace, "\n\nAverage graph diameter is %f\n",((float)sum/node_count)/node_count);
+      */
+      break;
+    }
+  }
+} // end RIP

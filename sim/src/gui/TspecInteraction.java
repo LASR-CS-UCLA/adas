@@ -1,0 +1,166 @@
+import java.util.*;
+import java.awt.*;
+import java.awt.event.*;
+
+class TspecInteraction extends Dialog implements ActionListener {
+
+  TextField 	sparams[];			// Traffic Params
+  double 	sparamsResult[];	// stores traffic results
+  Button 	done;				// OK Button
+  CheckboxGroup sender_type;		// Expo/Pareto/Constant/fARIMA
+  CheckboxGroup sender_traffic;		// BE/EF
+  int			i, off, recnum;
+
+  public TspecInteraction(Graph g, int senderid,
+  String defaults[], int receivers[],int rec_num, int ostype, int ostraffic)
+  {
+  	super(g, "Sender Characteristics");
+  	setModal(true);
+
+	GridBagLayout gr = new GridBagLayout();
+	setLayout(gr);
+
+  	sparams = new TextField[Sender.PARAMS];		
+  	sparamsResult = new double[Sender.PARAMS];
+
+	sender_type = new CheckboxGroup();
+	sender_traffic = new CheckboxGroup();
+
+	for (i = 0; i < sparams.length; i++)
+	  sparams[i] = new TextField(defaults[i], 9);
+
+	Graph.constrain(this, new Label("Sender " + senderid),0,0,2,1);
+
+	
+	off = 0; //realrecs+2;
+	
+	Graph.constrain(this, sparams[0], 2, off, 1, 1);
+	Graph.constrain(this, new Label("Peak Rate (bytes/s)"), 3, off, 1, 1);
+	
+	Graph.constrain(this, sparams[1], 2, off+1, 1, 1);
+	Graph.constrain(this, new Label("Avg ON Period (ms)"), 3, off+1, 1, 1);
+	
+	Graph.constrain(this, sparams[2], 2, off+2, 1, 1);
+	Graph.constrain(this, new Label("Packet Size (bytes)"), 3, off+2, 1, 1);
+	
+	Graph.constrain(this, sparams[3], 2, off+3, 1, 1);
+	Graph.constrain(this, new Label("Shape Param beta"),3,off+3,1,1);
+	
+	Graph.constrain(this, sparams[4], 2, off+4, 1, 1);
+	Graph.constrain(this, new Label("Avg OFF Period (ms)"),3,off+4,1,1);
+
+	Graph.constrain(this, sparams[5], 2, off+5, 1, 1);
+	Graph.constrain(this, new Label("Shape Param gamma"),3,off+5,1,1);
+
+	Graph.constrain(this, sparams[6], 2, off+6, 1, 1);
+	Graph.constrain(this, new Label("Next Destination"),3,off+6,1,1);
+
+	Graph.constrain(this, sparams[7], 2, off+7, 1, 1);
+	Graph.constrain(this, new Label("Time"),3,off+7,1,1);
+
+	Graph.constrain(this, new Label("Sender Type", Label.CENTER),2, off+8,1,1);
+
+	Graph.constrain(this, new Checkbox("Expo",sender_type, (ostype==Sender.EXPO)),2, off+9,2,1);
+
+	Graph.constrain(this,new Checkbox("Constant",sender_type, (ostype==Sender.CONSTANT)),2,off+10,2,1);
+
+	Graph.constrain(this, new Checkbox("Pareto",sender_type, (ostype==Sender.PARETO)),3,off+10,2,1);
+
+	Graph.constrain(this, new Checkbox("fARIMA",sender_type, (ostype==Sender.FARIMA)), 3, off+9,2,1);
+	
+	Graph.constrain(this, new Label("Sender Type", Label.CENTER),2,off+11,1,1);
+
+	Graph.constrain(this, new Checkbox("Best Effort",sender_traffic, (ostraffic==Sender.BE)),2, off+12,2,1);
+	Graph.constrain(this, new Checkbox("EF",sender_traffic, (ostraffic==Sender.EF)),3, off+12,2,1);
+
+	done = new Button("Done!");
+	Graph.constrain(this, done, 1, off+13, 2, 1);
+	done.addActionListener(this);
+
+	pack();
+	show();
+  }
+
+  int getRecnum() {
+		return recnum;
+  }
+
+	int getStartTime() {
+		return -1;
+	}
+
+	int getStopTime() {
+		return 0;
+	}
+
+  int getStraffic() {
+	Checkbox straffic;
+	String tlabel;
+	
+	straffic = sender_traffic.getSelectedCheckbox();
+	
+	tlabel = straffic.getLabel();
+	
+	if (tlabel.equals("Best Effort"))
+	  return 0;
+	else if(tlabel.equals("EF"))
+	  return 1;
+	return (-1);
+  }
+	
+  int getParams(double a[]) {
+	Checkbox 	stype;
+	String 		clabel;
+	int		i;
+
+	for (i = 0; i < sparams.length; i++)
+	  a[i] = sparamsResult[i];
+
+	stype = sender_type.getSelectedCheckbox();
+	clabel = stype.getLabel();
+
+	if(clabel.equals("Expo"))
+	  return 0;
+	if(clabel.equals("Constant"))
+	  return 1;
+	if(clabel.equals("Pareto"))
+	  return 2;
+	if(clabel.equals("fARIMA"))
+	  return 3;
+
+	return -1;
+  }
+ 
+   public void MMM(MouseEvent evt)
+   {
+   	System.out.println("MMM called");
+   }	
+
+  public void actionPerformed(ActionEvent evt) {
+	int i;
+	
+	if (evt.getSource() instanceof Button) {
+	  if (evt.getSource() == done) 
+	 { 
+	  try {
+
+		for (i = 0; i < sparams.length; i++)
+		  sparamsResult[i]=(new Double(sparams[i].getText())).doubleValue();
+
+	
+	  }	
+	  catch (java.lang.NumberFormatException e) {
+		System.out.println("Exception in TspecInteraction parsing");
+	  } // try
+	}
+	else
+	{
+
+
+	}
+	} // if
+	setVisible(false);
+	dispose();
+  } // actionPerformed
+}
+	

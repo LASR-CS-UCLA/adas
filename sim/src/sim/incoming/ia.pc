@@ -1,0 +1,1220 @@
+#include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
+#include <assert.h>
+#include <math.h>
+#include "ia.h"
+#include "stat.h"
+#include "messages.h"
+#include <limits.h>
+
+// Function to find interdomain link from the given node to given destination
+int find_out_link(LINK_ENTRY* outl, ADDRESS fromNode, ADDRESS toNode, int num)
+{
+	int i;
+	for (i=0;i<num;i++)
+	{
+		if (outl[i].fromNode==fromNode && outl[i].toNode==toNode)
+			return outl[i].interface;
+	}
+	return -1;
+}
+
+// Function to find node connected to the other side of given interdomain link
+int find_out_node(LINK_ENTRY* outl, int link, int num)
+{
+	int i;
+	for (i=0;i<num;i++)
+	{
+		if (outl[i].interface == link)
+			return outl[i].toNode;
+	}
+	return -1;
+}
+
+
+
+// Function to initialize the incoming table
+void InitializeIncomingTable(INCOMING_NODE_ENTRY* node, int node_count)
+{
+  	int i;
+   	node->incomingTable=malloc(node_count*sizeof(INCOMING_ENTRY));
+   	node->domainTable=malloc(node_count*sizeof(INCOMING_ENTRY));
+   	for (i=0;i<node_count;i++)
+	{
+		node->incomingTable[i].nodeAddr=-1;
+		node->domainTable[i].nodeAddr=-1;
+	}
+	node->incomingTree=malloc(2*node_count*sizeof(INCOMING_TREE_ENTRY));
+	node->domainTree=malloc(2*node_count*sizeof(INCOMING_TREE_ENTRY));
+	if (node->incomingTree==NULL)
+		printf("Can not allocate memory for tree in node %d\n", node->node_id);
+   	for (i=0;i<2*node_count;i++)
+	{
+		node->incomingTree[i].parentAddr=-1;
+		node->incomingTree[i].childAddr=-1;
+		node->domainTree[i].parentAddr=-1;
+		node->domainTree[i].childAddr=-1;
+	}
+   	node->inc_table_size=0;
+   	node->inc_tree_size=0;
+   	node->dom_table_size=0;
+   	node->dom_tree_size=0;
+}
+
+// Function to initialize the star set
+void InitializeStarSet(INCOMING_NODE_ENTRY* node, int node_count)
+{
+	int i;
+	node->star_set=malloc(node_count*sizeof(ADDRESS));
+	node->ssize=0;
+}
+
+// Function that returns index of the node given its id - find
+int find_inc_node(INCOMING_NODE_ENTRY *nodes, ADDRESS find, int node_count)
+{
+	int i;
+	for(i=0;i<node_count;i++)
+	{
+		if (nodes[i].node_id==find)
+			return i;
+	}
+	return -1;
+}
+
+void CheckTree(INCOMING_NODE_ENTRY* node, int* from,int numfrom, FILE* iatrace)
+{
+	int i,j;
+	fprintf(iatrace,"Node %d checking tree\n",node->node_id);
+	printf("Node %d checking tree\n",node->node_id);
+	for (i=0;i<=numfrom-1;i++)
+	{
+		fprintf(iatrace, "%d ",from[i]);
+		printf("%d ",from[i]);
+	}
+	for (i=0;i<numfrom-1;i++)
+	{
+		fprintf(iatrace," for %d \n",from[i]);
+		printf(" for %d \n",from[i]);
+		j=find_child_node_in_tree(node, from[i]);
+		if (j!=-1)
+		{
+			if (node->incomingTree[j].parentAddr!=from[i+1])
+			{
+				fprintf(iatrace," changing parent from %d to %d\n",node->incomingTree[j].parentAddr,from[i+1]);
+				printf(" changing parent from %d to %d\n",node->incomingTree[j].parentAddr,from[i+1]);
+				node->incomingTree[j].parentAddr=from[i+1];
+			}
+		}
+	}
+}
+
+// Function to determine what is the ID of the node on the other side of interface - find
+int find_next_hop_from_int(INCOMING_NODE_ENTRY* node, ADDRESS find, FILE* iatrace)
+{
+	int i;
+	//fprintf(iatrace,"Looking for next hop node %d int %d\n",node->node_id, find);
+	for(i=0;i<node->ftable_size;i++)
+	{
+		//fprintf(iatrace,"dest %d next %d int %d find %d\n",
+		//node->forwardingTable[i].destAddr, node->forwardingTable[i].nextAddr, node->forwardingTable[i].interface, find);
+		if(node->forwardingTable[i].interface==find && 
+		node->forwardingTable[i].destAddr==node->forwardingTable[i].nextAddr) 
+		return node->forwardingTable[i].destAddr;
+	}
+	return -1;
+}
+
+// Function that returns index of the node in other node's incoming table, given its id - find
+int find_node_in_inc_table(INCOMING_NODE_ENTRY* node, ADDRESS find)
+{
+	int i;
+	for(i=0;i<node->inc_table_size;i++)
+		if(node->incomingTable[i].nodeAddr==find) 
+			return i;
+	return -1;
+}
+
+int find_node_in_dom_table(INCOMING_NODE_ENTRY* node, ADDRESS find)
+{
+	int i;
+	for(i=0;i<node->dom_table_size;i++)
+		if(node->domainTable[i].nodeAddr==find) 
+			return i;
+	return -1;
+}
+
+// Function that returns index of the node as child node
+// in other node's incoming tree, given its id - find
+int find_child_node_in_tree(INCOMING_NODE_ENTRY* node, ADDRESS find)
+{
+	int i;
+	for(i=0;i<node->inc_tree_size;i++)
+		if(node->incomingTree[i].childAddr==find) 
+			return i;
+	return -1;
+}
+
+int find_child_node_in_dtree(INCOMING_NODE_ENTRY* node, ADDRESS find)
+{
+	int i;
+	for(i=0;i<node->dom_tree_size;i++)
+		if(node->domainTree[i].childAddr==find) 
+			return i;
+	return -1;
+}
+
+// Function to remove node from forwarding table
+void RemoveFromForwardingTable(INCOMING_NODE_ENTRY* node, int find)
+{
+	int i;
+	int flag=0;
+	for (i=0;i<node->ftable_size;i++)
+	{
+		if(node->forwardingTable[i].destAddr==find)
+			flag=1;
+		else if (flag==1)
+		{
+			node->forwardingTable[i-1].destAddr=node->forwardingTable[i].destAddr;
+			node->forwardingTable[i-1].nextAddr=node->forwardingTable[i].nextAddr;
+			node->forwardingTable[i-1].interface=node->forwardingTable[i].interface;
+			node->forwardingTable[i-1].state=node->forwardingTable[i].state;
+		}
+	}
+	if (flag==1)
+		node->ftable_size--;
+}
+
+// Function to relink all children of the node - parent to the same interface as the parent node
+void AdjustDomTreeAndTable(INCOMING_NODE_ENTRY* node, ADDRESS
+parent, int interface, FILE* iatrace)
+{
+	int i,k;
+	for(i=0;i<node->dom_tree_size;i++)
+	{
+		if (node->domainTree[i].parentAddr==parent && parent!=-1)
+		{
+			node->domainTree[i].interface=interface;
+			k=find_node_in_dom_table(node,node->domainTree[i].childAddr);
+			node->domainTable[k].interface=interface;
+			AdjustDomTreeAndTable(node, node->domainTree[i].childAddr, interface, iatrace); 
+		}
+	}
+}
+
+void AdjustTreeAndTable(INCOMING_NODE_ENTRY* node, ADDRESS
+parent, int interface, FILE* iatrace)
+{
+	int i,k,j;
+	for(i=0;i<node->inc_tree_size;i++)
+	{
+		if (node->incomingTree[i].parentAddr==parent && parent!=-1)
+		{
+			node->incomingTree[i].interface=interface;
+			k=find_node_in_inc_table(node,node->incomingTree[i].childAddr);
+			node->incomingTable[k].interface=interface;
+			if (node->incomingTree[i].childAddr<1000)
+				AdjustTreeAndTable(node, node->incomingTree[i].childAddr, interface, iatrace);
+			else 
+			{
+				j=find_child_node_in_dtree(node, node->incomingTree[i].childAddr-1000);
+				node->domainTree[j].interface=interface;
+				AdjustDomTreeAndTable(node, node->incomingTree[i].childAddr-1000, interface, iatrace);
+			}
+		}
+	}
+}
+
+// Function that returns index of the node in other node's forwarding table, given its id - find
+int find_node_in_f_table(INCOMING_NODE_ENTRY* node, ADDRESS find)
+{
+	int i;
+	for(i=0;i<node->ftable_size;i++)
+		if(node->forwardingTable[i].destAddr==find) 
+			return i;
+	return -1;
+}
+
+//Function to find the node in the star set of another node
+int find_in_star_set(INCOMING_NODE_ENTRY* node, ADDRESS find, FILE* iatrace)
+{
+	int i;
+	//fprintf(iatrace," SS of %d\n",node->node_id);
+	for(i=0;i<node->ssize;i++)
+	{
+		//fprintf(iatrace," current %d\n",node->star_set[i]);
+		if (node->star_set[i]==find) 
+			return i;
+	}
+	return -1;
+}
+
+// Function to initialize Forwarding table
+void InitializeForwardingTable(INCOMING_NODE_ENTRY* node, int node_count)
+{
+   	node->forwardingTable = (FORWARDING_ENTRY *) malloc ((node_count+1) * sizeof(FORWARDING_ENTRY));
+   	node->ftable_size=0;
+}
+
+// Function that prints Forwarding table
+void PrintForwardingTable(INCOMING_NODE_ENTRY *nodePtr, FORWARDING_ENTRY *fTablePtr, int numNodes, FILE* iatrace)
+{
+	int i;
+	fTablePtr=nodePtr->forwardingTable;
+	fprintf(iatrace,"Forwarding table for node %d at time %d\n",nodePtr->node_id, (int)(simclock()/(float)TU_SEC));
+	for (i=0;i<nodePtr->ftable_size;i++)
+		fprintf(iatrace,"Dest \t%d \tNext \t%d \tInterface \t%d \tState \t%s\n",fTablePtr[i].destAddr,
+		fTablePtr[i].nextAddr,fTablePtr[i].interface,(fTablePtr[i].state==TODO?"TODO":"DONE"));
+
+}
+
+// Function that prints Incoming table
+void PrintIncomingTable(INCOMING_NODE_ENTRY *node, INCOMING_ENTRY *iTablePtr, FILE* iatrace)
+{
+	int i;
+	fprintf(iatrace,"\n\nIncoming table for node %d at time %d\n", node->node_id,  (int)(simclock()/(float)TU_SEC));
+	for (i=0;i<node->inc_table_size;i++)
+		fprintf(iatrace, "From \t%d \tInterface \t%d \tPriority \t%s\n",iTablePtr[i].nodeAddr,
+		iTablePtr[i].interface,(iTablePtr[i].pState==HIGH?"HIGH":"LOW"));
+}
+
+void PrintDomainTable(INCOMING_NODE_ENTRY *node, INCOMING_ENTRY *iTablePtr, FILE* iatrace)
+{
+	int i;
+	fprintf(iatrace,"\n\nInterdomain incoming table for node %d at time %d\n", node->node_id,  (int)(simclock()/(float)TU_SEC));
+	for (i=0;i<node->dom_table_size;i++)
+		fprintf(iatrace, "From \t%d \tInterface \t%d \tPriority \t%s\n",iTablePtr[i].nodeAddr,
+		iTablePtr[i].interface,(iTablePtr[i].pState==HIGH?"HIGH":"LOW"));
+}
+
+// Function that prints Incoming tree
+void PrintIncomingTree(INCOMING_NODE_ENTRY *node, INCOMING_TREE_ENTRY *iTablePtr, FILE* iatrace)
+{
+	int i;
+	fprintf(iatrace,"\n\nIncoming tree for node %d at time %d \n", node->node_id,  (int)(simclock()/(float)TU_SEC));
+	for (i=0;i<node->inc_tree_size;i++)
+		fprintf(iatrace, "Parent \t%d \tChild \t%d \tInterface \t%d \n",iTablePtr[i].parentAddr, 
+		iTablePtr[i].childAddr, iTablePtr[i].interface);
+}
+void PrintDomainTree(INCOMING_NODE_ENTRY *node, INCOMING_TREE_ENTRY *iTablePtr, FILE* iatrace)
+{
+	int i;
+	fprintf(iatrace,"\n\nInterdomain incoming tree for node %d at time %d \n", node->node_id,  (int)(simclock()/(float)TU_SEC));
+	for (i=0;i<node->dom_tree_size;i++)
+		fprintf(iatrace, "Parent \t%d \tChild \t%d \tInterface \t%d \n",iTablePtr[i].parentAddr, 
+		iTablePtr[i].childAddr, iTablePtr[i].interface);
+}
+
+void PrintStarSet(INCOMING_NODE_ENTRY * node, FILE* iatrace)
+{
+	int i;
+	fprintf(iatrace,"\n\nStar set for node %d at time %d \n", node->node_id,  (int)(simclock()/(float)TU_SEC));
+	for (i=0;i<node->ssize;i++)
+		fprintf(iatrace, " %d ",node->star_set[i]);
+	fprintf(iatrace, "\n ");
+}
+/*************************************************************/
+/********** ENTITY FOR BUILDING INCOMING TABLE ***************/
+/*************************************************************/
+
+entity IA(ename creator, int idnum, int seed, ename stat, int num_nodes)
+{
+    	int node_count;
+	LINK_ENTRY out_links[MAX_NODE_PER_DOMAIN];
+	int noutl=0;
+    	INCOMING_NODE_ENTRY nodes[MAX_NODE_PER_DOMAIN];	// Array that stores all nodes in the domain
+ 	int domain_map[MAX_NODE_PER_DOMAIN];
+	int num_from_messages=0, num_changes=0;
+	unsigned long size_from_messages=0;
+	int num_links=0;
+    	int i, top_over_tag, k, m;
+    	FILE *iatrace = NULL;				// File for traces
+    	ename channel, bgp;
+    	char filename[80];
+    	sprintf(filename, "../traces/ia_%d",idnum);
+      
+    	iatrace = fopen(filename, "w");	  
+	//srand(seed);	
+    	// Zero out tables 
+  
+    	for(i=0;i<MAX_NODE_PER_DOMAIN;i++)
+	{
+		nodes[i].incomingTable=0;
+		nodes[i].incomingTree=0;
+		domain_map[i]=-1;
+	}
+
+    	// Receive node assignment from driver 
+    	for (node_count = 0, top_over_tag = 0; top_over_tag == 0;)
+	{
+		receive( node_to_create tmp_node )
+	      	{
+		  	nodes[node_count].node_id = tmp_node.node_id;
+		  	node_count ++;
+	      	}
+ 		or receive (map_node_domain mnd)
+            	{ 
+                	domain_map[mnd.node_id]=mnd.domain;
+            	}
+	    	or receive ( top_over to1 )
+	      	{
+			top_over_tag = 1;
+	      	}
+	} 		
+    
+    	if ( node_count >  MAX_NODE_PER_DOMAIN ) 
+	{
+	    fprintf(stderr, "IA %d: Can't simulate %d nodes in this partition\n", idnum, node_count);
+	    exit( -1 );
+	}
+    	fprintf(iatrace,"Nodes %d\n",node_count);
+    	fprintf(iatrace,"Total nodes %d\n",num_nodes);
+
+	// Initialize nodes
+    	for(i=0;i<node_count;i++)
+    	{
+        	InitializeForwardingTable(&nodes[i],num_nodes);
+		InitializeIncomingTable(&nodes[i],num_nodes);
+		InitializeStarSet(&nodes[i],num_nodes);
+		// Random start time
+		nodes[i].updateInterval=FROM_INTERVAL+rand()%FROM_DELAY;
+	 	//printf("next %d update at %d\n",i,(int)((float)nodes[i].updateInterval/TU_SEC));
+    	}
+    
+	for(i=0;i<node_count;i++)
+    		fprintf(iatrace,"Node %d\n",nodes[i].node_id);
+
+    	// Receive local communication topology from driver
+    	for (top_over_tag = 0; top_over_tag == 0;)
+	{
+	    	receive(local_entity le1)
+	      	{
+		  	switch (le1.proto_id)
+		      	{
+		      	case IPPROTO_CHANNEL: 
+			  	channel = le1.entity_name;
+			  	break;
+		      	case IPPROTO_BGP: //for injecting routes to BGP
+			  	bgp = le1.entity_name;
+			  	break;
+		      }					
+	      	}	 
+	    	or 
+		receive( top_over to1 )
+	      	{
+		  	top_over_tag = 1;
+	      	}
+	}
+
+	// Receive routing messages to initialize Forwarding table
+    	for (top_over_tag = 0; top_over_tag == 0;)
+	{
+		receive(routing_message rm)
+	      	{
+		 	int index, i;
+		
+			// Find out the index of the recepient
+		 	index=find_inc_node(nodes, rm.nodeAddr,node_count);
+		 	if (index==-1)
+		 	{
+				fprintf(stderr, "IA no such node %d\n",rm.nodeAddr);
+				continue;
+				exit(1);
+                 	}
+		 	//fprintf(iatrace,"TIME %d: Node %d received routing message for dest %d next %d int %d \n",
+			//	(int)((float)simclock()/TU_SEC),rm.nodeAddr, rm.destAddr, rm.nextAddr, rm.interface);
+
+			// Add info from this message to its Forwarding table
+		 	i=nodes[index].ftable_size++;
+                 	nodes[index].forwardingTable[i].destAddr=rm.destAddr;
+                 	nodes[index].forwardingTable[i].interface=rm.interface;
+                 	nodes[index].forwardingTable[i].nextAddr=rm.nextAddr;
+			if (rm.destAddr==rm.nextAddr && rm.interface!=-1)
+				num_links++;
+		 	if(rm.nextAddr>=0 && rm.nextAddr!=rm.nodeAddr) // && rm.destAddr != DEFAULT_ADDRESS) 
+                 		nodes[index].forwardingTable[i].state=TODO;
+		 	else
+                 		nodes[index].forwardingTable[i].state=DONE;
+		 	nodes[index].node_count++;
+	      	} 
+	    	or 
+		receive( top_over to1 )
+	      	{
+		  	top_over_tag = 1;
+	      	}
+	}
+	num_links/=2;
+
+    	for (i=0;i<node_count;i++)
+		PrintForwardingTable(&nodes[i],nodes[i].forwardingTable,node_count, iatrace);
+
+    	send ready{} to creator;
+
+    	receive (start_sim ss);
+    
+    	while (1)
+	{   
+		// First check to see if any node should initiate some FROM message
+	    	int i,j;
+            	ADDRESS* array1, *array2;
+	     	for(j=0;j<node_count;j++)
+	     	if(nodes[j].updateInterval<=simclock())
+	    	{
+			//printf("Time %d to update node %d\n",(int)(simclock()/(float)TU_SEC),nodes[j].node_id);
+	     		nodes[j].updateInterval=simclock()+FROM_INTERVAL;
+			for(i=0;i<node_count;i++)
+				if (nodes[j].forwardingTable[i].nextAddr!=nodes[j].node_id &&
+						domain_map[nodes[j].forwardingTable[i].destAddr]==domain_map[nodes[j].node_id])
+                                	nodes[j].forwardingTable[i].state=TODO;
+		}
+	     	for(j=0;j<node_count;j++)
+	     		for(i=0;i<nodes[j].ftable_size;i++)
+	     		{
+                		if(nodes[j].forwardingTable[i].state==TODO)
+                		{
+					k=find_inc_node(nodes,nodes[j].forwardingTable[i].nextAddr, node_count);
+                  			array1=malloc(MAX_MESSAGE_SIZE*sizeof(ADDRESS));
+                  			array2=malloc(nodes[j].ssize*sizeof(ADDRESS));
+                  			array1[0]=nodes[j].node_id;
+					//PrintIncomingTable(&nodes[0],nodes[0].incomingTable,iatrace);
+					//PrintForwardingTable(&nodes[j],nodes[j].forwardingTable,0,iatrace);
+					//fprintf(iatrace,"i is %d j is %d\n",i,j);
+                  			nodes[j].forwardingTable[i].state=DONE;
+					//PrintForwardingTable(&nodes[j],nodes[j].forwardingTable,0,iatrace);
+					//PrintIncomingTable(&nodes[0],nodes[0].incomingTable,iatrace);
+					if(k!=-1)
+		  			if (nodes[j].forwardingTable[i].interface>=0)
+					{
+                  				send incoming_message{nodes[j].forwardingTable[i].destAddr, array1, 1,0, 0, 1,
+						nodes[j].forwardingTable[i].nextAddr,nodes[j].node_id, HIGH} to self after FROM_DELAY;
+						num_from_messages++;
+						//fprintf(iatrace, "TIME %d: %d Sending1 message for dest %d by node %d to node %d interface %d mess count now %d\n",(int)(simclock()/(float)TU_SEC),nodes[j].node_id,
+						//nodes[j].forwardingTable[i].destAddr,nodes[j].node_id,nodes[j].forwardingTable[i].nextAddr, 
+						//nodes[j].forwardingTable[i].interface, num_from_messages);
+						size_from_messages+=((6+nodes[j].ssize)*sizeof(ADDRESS)+20);
+						for(k=0;k<nodes[j].ssize;k++)
+						{
+                  				send incoming_message{nodes[j].forwardingTable[i].destAddr, array1, 1,0, 0, 1,
+						nodes[j].forwardingTable[i].nextAddr,nodes[j].star_set[k], LOW} to self after FROM_DELAY;
+						num_from_messages++;
+						//fprintf(iatrace, "TIME %d: %d Sendings1 message for dest %d by node %d to node %d interface %d mess count now %d\n",(int)(simclock()/(float)TU_SEC),nodes[j].node_id,
+						//nodes[j].forwardingTable[i].destAddr,nodes[j].star_set[k],nodes[j].forwardingTable[i].nextAddr, 
+						//nodes[j].forwardingTable[i].interface, num_from_messages);
+						size_from_messages+=((6+nodes[j].ssize)*sizeof(ADDRESS)+20);
+						}
+					}
+					else{}
+					else
+					{	
+						//fprintf(iatrace, "TIME %d: %d Sending2 message for dest %d by node %d to node %d interface %d mess count now %d\n",(int)(simclock()/(float)TU_SEC),nodes[j].node_id,
+						//nodes[j].forwardingTable[i].destAddr,nodes[j].node_id,nodes[j].forwardingTable[i].nextAddr, 
+						//nodes[j].forwardingTable[i].interface, num_from_messages);
+                  				send incoming_message{nodes[j].forwardingTable[i].destAddr, array1, 1, 0,0, 1,
+						nodes[j].forwardingTable[i].nextAddr,nodes[j].node_id,HIGH} to bgp after FROM_DELAY;
+						size_from_messages+=((6+nodes[j].ssize)*sizeof(ADDRESS)+20);
+						for(k=0;k<nodes[j].ssize;k++)
+						{
+						//fprintf(iatrace, "TIME %d: %d Sendings2 message for dest %d by node %d to node %d interface %d mess count now %d\n",(int)(simclock()/(float)TU_SEC),nodes[j].node_id,
+						//nodes[j].forwardingTable[i].destAddr,nodes[j].star_set[k],nodes[j].forwardingTable[i].nextAddr, 
+						//nodes[j].forwardingTable[i].interface, num_from_messages);
+                  				send incoming_message{nodes[j].forwardingTable[i].destAddr, array1, 1, 0,0, 1,
+						nodes[j].forwardingTable[i].nextAddr,nodes[j].star_set[k],LOW} to bgp after FROM_DELAY;
+						size_from_messages+=((6+nodes[j].ssize)*sizeof(ADDRESS)+20);
+						}						
+					}
+                  		}   
+             		}
+
+	     	receive (incoming_message im)
+	    	{
+			// Receive FROM message
+			int index, i, j, k, m, n, starsize, samedomain, samelastdomain;
+			ADDRESS *array1, *array2;
+			int changed=0;
+			int propint;
+			fprintf(iatrace,"TIME %d: Node %d received message from %d sender %d dest %d prio %s\n",(int)(simclock()/(float)TU_SEC),im.recepient,
+			im.lastsender,im.from[0], im.destAddr, (im.priority==LOW)?"LOW":"HIGH");
+			//printf("TIME %d: Node %d received message from %d sender %d dest %d prio %s\n",(int)(simclock()/(float)TU_SEC),im.recepient,
+			//im.lastsender,im.from[0], im.destAddr, (im.priority==LOW)?"LOW":"HIGH");
+			//printf("All senders: ");
+			//for(k=0;k<im.numfrom;k++)
+			//	printf(" %d ",im.from[k]);
+			//printf("\n ");
+			samelastdomain=(domain_map[im.lastsender] == domain_map[im.recepient]);
+			k=find_inc_node(nodes, im.recepient, node_count);
+			if (k==-1)
+			{
+				fprintf(iatrace,"Couldn't find node %d ia %d \n",im.recepient, idnum);
+				continue;
+			}
+                  	array1=malloc(MAX_MESSAGE_SIZE*sizeof(ADDRESS));
+			if (im.destAddr==DEFAULT_ADDRESS)
+			{
+				//fprintf(iatrace,"I am default destination for this node\n");
+				for (i=0;i<im.numfrom;i++)
+				{
+					if (domain_map[im.from[i]]==domain_map[im.recepient])
+						samedomain = 1;
+					else
+						samedomain = 0;
+				
+					j=find_in_star_set(&nodes[k],im.from[i],iatrace);
+					//if (j==1) fprintf(iatrace, "Already in star set %d\n",im.from[i]);
+					if (j==-1 && nodes[k].node_id!=im.from[i])
+					{
+						changed=1;
+						//fprintf(iatrace,"%d is in star set for %d index %d in ia %d size %d\n",im.from[i],im.recepient,k,idnum,nodes[k].ssize+1);
+						m=find_node_in_f_table(&nodes[k],DEFAULT_ADDRESS);
+						if (m==-1 || nodes[k].forwardingTable[m].nextAddr==nodes[k].node_id)
+							nodes[k].star_set[nodes[k].ssize++]=im.from[i];
+						//remove check mark from addresses
+						//fprintf(iatrace,"star set for %d is now \n",im.recepient);
+						//for(m=0;m<nodes[k].ssize;m++)
+						//	fprintf(iatrace,"\t %d\n",nodes[k].star_set[m]);
+						//send it further
+						for(m=0;m<im.numfrom;m++)
+							array1[m]=im.from[m];
+						array2=malloc(nodes[k].ssize*sizeof(ADDRESS));
+						for(m=0;m<im.numfrom;m++)
+							array2[m]=nodes[k].star_set[m];
+						for(m=0;m<nodes[k].ftable_size;m++)
+						{
+							n=find_inc_node(nodes,nodes[k].forwardingTable[m].nextAddr, node_count);
+							//fprintf(iatrace,"Checking %d\n",nodes[k].forwardingTable[m]);
+							if (nodes[k].forwardingTable[m].destAddr==nodes[k].node_id)
+							{
+								//fprintf(iatrace,"same node\n");
+								continue;
+							}
+							if (nodes[k].forwardingTable[m].nextAddr==im.lastsender)
+							{
+								//fprintf(iatrace,"same interface last %d next %d\n", im.lastsender,nodes[k].forwardingTable[m].nextAddr);
+								continue;
+							}
+							if(im.aggregatable==1)
+							{
+							if(im.numfrom<MAX_MESSAGE_SIZE)
+							{
+							array1[im.numfrom]=nodes[k].node_id;
+							if (n!=-1)
+							{
+							//fprintf(iatrace, "TIME %d: %d Sending1 message for dest %d by node %d to node %d interface %d mess count now %d\n",(int)(simclock()/(float)TU_SEC),nodes[k].node_id,
+							//nodes[k].forwardingTable[m].destAddr,array1[0],nodes[k].forwardingTable[m].nextAddr, 
+							//nodes[k].forwardingTable[m].interface, num_from_messages);
+                  					send incoming_message{nodes[k].forwardingTable[m].destAddr, array1, im.numfrom+1,0,0,0,
+							nodes[k].forwardingTable[m].nextAddr, nodes[k].node_id, LOW} to self
+							after FROM_DELAY;		
+							num_from_messages++;
+							size_from_messages+=((6+im.numfrom)*sizeof(ADDRESS)+20);
+							}
+							else if (samedomain==0)
+							{
+							//fprintf(iatrace, "TIME %d: %d Sending2 message for dest %d by node %d to node %d interface %d mess count now %d\n",(int)(simclock()/(float)TU_SEC),nodes[k].node_id,
+							//nodes[k].forwardingTable[m].destAddr,array1[0],nodes[k].forwardingTable[m].nextAddr, 
+							//nodes[k].forwardingTable[m].interface, num_from_messages);
+                  					send incoming_message{nodes[k].forwardingTable[m].destAddr, array1, im.numfrom+1,0,0,0,
+							nodes[k].forwardingTable[m].nextAddr, nodes[k].node_id, LOW} to bgp
+							after FROM_DELAY;
+							num_from_messages++;
+							size_from_messages+=((6+im.numfrom)*sizeof(ADDRESS)+20);
+							}
+							}
+							else
+							{
+							if (n!=-1)
+							{
+							//fprintf(iatrace, "TIME %d: %d Sending3 message for dest %d by node %d to node %d interface %d mess count now %d\n",(int)(simclock()/(float)TU_SEC),nodes[k].node_id,
+							//nodes[k].forwardingTable[m].destAddr,array1[0],nodes[k].forwardingTable[m].nextAddr, 
+							//nodes[k].forwardingTable[m].interface, num_from_messages);
+                  					send incoming_message{nodes[k].forwardingTable[m].destAddr, array1, im.numfrom, 0,0,
+							im.aggregatable, nodes[k].forwardingTable[m].nextAddr, nodes[k].node_id, LOW} to self
+							after FROM_DELAY;
+							num_from_messages++;
+							size_from_messages+=((5+im.numfrom)*sizeof(ADDRESS)+20);
+							}
+							else if (samedomain==0)
+							{
+							//fprintf(iatrace, "TIME %d: %d Sending4 message for dest %d by node %d to node %d interface %d mess count now %d\n",(int)(simclock()/(float)TU_SEC),nodes[k].node_id,
+							//nodes[k].forwardingTable[m].destAddr,array1[0],nodes[k].forwardingTable[m].nextAddr, 
+							//nodes[k].forwardingTable[m].interface, num_from_messages);
+                  					send incoming_message{nodes[k].forwardingTable[m].destAddr, array1, im.numfrom, 0,0,
+							im.aggregatable,nodes[k].forwardingTable[m].nextAddr, nodes[k].node_id, LOW} to bgp
+							after FROM_DELAY;
+							num_from_messages++;
+							size_from_messages+=((5+im.numfrom)*sizeof(ADDRESS)+20);
+							}
+						}
+					}
+					else
+					{
+					if (n!=-1)
+					{
+					//fprintf(iatrace, "TIME %d: %d Sending5 message for dest %d by node %d to node %d interface %d mess count now %d\n",(int)(simclock()/(float)TU_SEC),nodes[k].node_id,
+					//nodes[k].forwardingTable[m].destAddr,array1[0],nodes[k].forwardingTable[m].nextAddr, 
+					//nodes[k].forwardingTable[m].interface, num_from_messages);
+                  			send incoming_message{nodes[k].forwardingTable[m].destAddr, array1,im.numfrom,0,0,0,
+						nodes[k].forwardingTable[m].nextAddr, nodes[k].node_id, LOW} to self
+						after FROM_DELAY;					
+					num_from_messages++;
+					size_from_messages+=((5+im.numfrom)*sizeof(ADDRESS)+20);
+					}
+					else if (samedomain==0)
+					{
+					//fprintf(iatrace, "TIME %d: %d Sending6 message for dest %d by node %d to node %d interface %d mess count now %d\n",(int)(simclock()/(float)TU_SEC),nodes[k].node_id,
+					//nodes[k].forwardingTable[m].destAddr,array1[0],nodes[k].forwardingTable[m].nextAddr, 
+					//nodes[k].forwardingTable[m].interface, num_from_messages);
+                  			send incoming_message{nodes[k].forwardingTable[m].destAddr, array1,im.numfrom,0,0,0,
+						nodes[k].forwardingTable[m].nextAddr, nodes[k].node_id,LOW} to bgp
+						after FROM_DELAY;
+					num_from_messages++;
+					size_from_messages+=((5+im.numfrom)*sizeof(ADDRESS)+20);
+					}			
+				}
+
+
+						}
+					}
+				}
+			}
+			if (im.destAddr==DEFAULT_ADDRESS)
+				continue;
+                  	array2=malloc(nodes[k].ssize*sizeof(ADDRESS));
+			for(i=0;i<nodes[k].ssize;i++)
+				array2[i]=nodes[k].star_set[i];
+			starsize=nodes[k].ssize;
+			// Find out the index of the recepient
+			i=find_inc_node(nodes, im.recepient, node_count);
+			if (i==-1)
+			{
+				fprintf(stderr, "IA no such node %d mess received from %d\n",im.recepient, im.from[0]);
+				continue;
+			}
+			
+			// Update incoming table and tree
+			for(j=im.numfrom-1;j>=0;j--)
+			{
+				array1[j]=im.from[j];
+				if (domain_map[im.from[j]]==domain_map[nodes[i].node_id])
+					samedomain = 1;
+				else
+					samedomain = 0;
+				
+				if (samedomain)			
+					index=find_node_in_inc_table(&nodes[i], im.from[j]);
+				else
+					index=find_node_in_dom_table(&nodes[i], domain_map[im.from[j]]);					
+				// If node does not exist in table and tree add it
+				if (index==-1)
+				{
+					if (samedomain)
+						nodes[i].incomingTable[nodes[i].inc_table_size].nodeAddr=im.from[j];
+					else
+						nodes[i].domainTable[nodes[i].dom_table_size].nodeAddr=domain_map[im.from[j]];
+					if (samelastdomain)
+						k = find_node_in_f_table(&nodes[i], im.lastsender);
+					else
+						k = find_out_link(out_links,nodes[i].node_id,im.lastsender,noutl);
+					if (samelastdomain)
+						fprintf(iatrace, "TIME %d: Node %d adding to incoming table node %d interface %d index %d\n",
+							(int)(simclock()/(float)TU_SEC),im.recepient,im.from[j], nodes[i].forwardingTable[k].interface,k);
+					else
+						fprintf(iatrace, "TIME %d: Node %d adding to incoming table node %d interface %d index %d\n",
+							(int)(simclock()/(float)TU_SEC),im.recepient,im.from[j], nodes[i].forwardingTable[k].interface,k);						
+					if (samedomain)
+					{
+					nodes[i].incomingTable[nodes[i].inc_table_size].interface=nodes[i].forwardingTable[k].interface;
+					nodes[i].incomingTable[nodes[i].inc_table_size].pState=HIGH;
+					nodes[i].inc_table_size++;
+					}
+					else
+					{	
+					if (samelastdomain)
+						nodes[i].domainTable[nodes[i].dom_table_size].interface=nodes[i].forwardingTable[k].interface;
+					else
+						nodes[i].domainTable[nodes[i].dom_table_size].interface=k;
+					nodes[i].domainTable[nodes[i].dom_table_size].pState=HIGH;
+					nodes[i].dom_table_size++;
+					}
+					if (j==im.numfrom-1)
+					{	
+						if (samedomain)
+							nodes[i].incomingTree[nodes[i].inc_tree_size].parentAddr = -1;
+						else
+							nodes[i].domainTree[nodes[i].dom_tree_size].parentAddr = -1;
+					}
+					else
+					{
+						if (samedomain)
+							nodes[i].incomingTree[nodes[i].inc_tree_size].parentAddr = im.from[j+1];
+						else
+						{ 
+						if (domain_map[im.from[j+1]]!=domain_map[im.recepient])
+							nodes[i].domainTree[nodes[i].dom_tree_size].parentAddr = domain_map[im.from[j+1]];
+						else
+						{
+							nodes[i].incomingTree[nodes[i].inc_tree_size].parentAddr=im.from[j+1];
+							nodes[i].incomingTree[nodes[i].inc_tree_size].childAddr=1000+domain_map[im.from[j]];
+							nodes[i].inc_tree_size++;
+							fprintf(iatrace,"node %d: Adding domain %d as child of node %d value %d\n",
+							nodes[i].node_id,domain_map[im.from[j]],im.from[j+1], 1000+domain_map[im.from[j]]);
+							nodes[i].domainTree[nodes[i].dom_tree_size].parentAddr = -1;
+							PrintIncomingTree(&nodes[i],nodes[i].incomingTree,iatrace);
+						}
+						}
+					}
+					if (samedomain)
+					{
+					nodes[i].incomingTree[nodes[i].inc_tree_size].childAddr = im.from[j];
+					//nodes[i].incomingTree[nodes[i].inc_tree_size].pState = HIGH;
+					nodes[i].incomingTree[nodes[i].inc_tree_size].interface = nodes[i].forwardingTable[k].interface;
+					nodes[i].inc_tree_size++;
+					//PrintIncomingTable(&nodes[i], nodes[i].incomingTable, iatrace);
+					}
+					else
+					{
+					nodes[i].domainTree[nodes[i].dom_tree_size].childAddr = domain_map[im.from[j]];
+					//nodes[i].incomingTree[nodes[i].inc_tree_size].pState = HIGH;
+					nodes[i].domainTree[nodes[i].dom_tree_size].interface = nodes[i].forwardingTable[k].interface;
+					nodes[i].dom_tree_size++;
+					//PrintIncomingTable(&nodes[i], nodes[i].incomingTable, iatrace);
+					}
+				}
+				// Otherwise update its information if necessary
+			  	else 
+				{
+					fprintf(iatrace, "node %d came here for %d, samedomain %d\n",nodes[i].node_id,im.from[j],samedomain);
+					k=find_node_in_f_table(&nodes[i], im.lastsender);
+					//PrintForwardingTable(&nodes[i], nodes[i].forwardingTable, node_count,iatrace);
+					if (samedomain)
+					{
+					if ((nodes[i].incomingTable[index].interface!=nodes[i].forwardingTable[k].interface && im.priority==HIGH) || nodes[i].incomingTable[index].pState==LOW)
+					{
+						//PrintIncomingTree(&nodes[i], nodes[i].incomingTree, iatrace);
+						//PrintIncomingTable(&nodes[i], nodes[i].incomingTable, iatrace);
+						fprintf(iatrace, "TIME %d: Node %d changing incoming table node %d interface %d index %d\n",
+							(int)(simclock()/(float)TU_SEC),im.recepient,im.from[j], nodes[i].forwardingTable[k].interface, k);
+						nodes[i].incomingTable[index].interface=nodes[i].forwardingTable[k].interface;
+						nodes[i].incomingTable[index].pState=HIGH;
+						m=find_child_node_in_tree(&nodes[i], im.from[j]);
+						if (j!=im.numfrom-1)
+						{
+							nodes[i].incomingTree[m].parentAddr=im.from[j+1];
+							nodes[i].incomingTree[m].interface = nodes[i].forwardingTable[k].interface;
+						}
+						else
+						{
+							nodes[i].incomingTree[m].parentAddr= -1;
+							nodes[i].incomingTree[m].interface = nodes[i].forwardingTable[k].interface;
+						}						//nodes[i].incomingTree[m].pState=HIGH;
+					AdjustTreeAndTable(&nodes[i],im.from[j], nodes[i].incomingTree[m].interface, iatrace);
+					//PrintIncomingTree(&nodes[i], nodes[i].incomingTree, iatrace);
+					}
+					fprintf(iatrace," now for node %d\n",im.from[j]);
+					if (j!=im.numfrom-1 && im.priority == HIGH)
+					{
+						fprintf(iatrace,"check %d pp %d\n",im.from[j],im.from[j+1] );
+						m=find_child_node_in_tree(&nodes[i],im.from[j]);
+						if (nodes[i].incomingTree[m].parentAddr!=im.from[j+1])
+						{
+							fprintf(iatrace, " changing parent of %d from %d to %d\n",nodes[i].incomingTree[m].childAddr,
+								nodes[i].incomingTree[m].parentAddr,im.from[j+1]);
+							nodes[i].incomingTree[m].parentAddr=im.from[j+1];
+						}
+						else
+							fprintf(iatrace, " parent of %d is %d\n",nodes[i].incomingTree[m].childAddr,
+								nodes[i].incomingTree[m].parentAddr);
+					}
+					}
+					else
+					{
+					if (samelastdomain)
+						propint=nodes[i].forwardingTable[k].interface;
+					else
+						propint = find_out_link(out_links,nodes[i].node_id,im.lastsender,noutl);
+					if ((nodes[i].domainTable[index].interface!=propint && im.priority==HIGH) || nodes[i].domainTable[index].pState==LOW)
+					{
+						//PrintIncomingTree(&nodes[i], nodes[i].incomingTree, iatrace);
+						//PrintIncomingTable(&nodes[i], nodes[i].incomingTable, iatrace);
+						fprintf(iatrace, "TIME %d: Node %d changing domain table node %d interface %d index %d\n",
+						(int)(simclock()/(float)TU_SEC),im.recepient,domain_map[im.from[j]],nodes[i].forwardingTable[k].interface, k);
+						nodes[i].domainTable[index].interface=nodes[i].forwardingTable[k].interface;
+						nodes[i].domainTable[index].pState=HIGH;
+						m=find_child_node_in_dtree(&nodes[i], domain_map[im.from[j]]);
+						if (j!=im.numfrom-1)
+						{
+							for (k=0;k<im.numfrom;k++)
+								fprintf(iatrace," %d ",im.from[k]);
+							nodes[i].domainTree[m].parentAddr=domain_map[im.from[j+1]];
+							nodes[i].domainTree[m].interface = propint;
+							PrintDomainTree(&nodes[i], nodes[i].domainTree, iatrace);
+						}
+						else
+						{
+							nodes[i].incomingTree[nodes[i].inc_tree_size++].parentAddr=im.from[j+1];
+							nodes[i].incomingTree[nodes[i].inc_tree_size].childAddr=1000+domain_map[im.from[j]];
+							nodes[i].domainTree[m].parentAddr= -1;
+							nodes[i].domainTree[m].interface = propint;
+						}
+					AdjustDomTreeAndTable(&nodes[i],im.from[j], nodes[i].domainTree[m].interface, iatrace);
+					}
+					fprintf(iatrace," now for node %d\n",im.from[j]);
+					if (j!=im.numfrom-1 && im.priority == HIGH && domain_map[nodes[i].node_id]!=domain_map[im.from[j+1]])
+					{
+						//fprintf(iatrace,"check %d pp %d\n",im.from[j],im.from[j+1] );
+						m=find_child_node_in_dtree(&nodes[i],domain_map[im.from[j]]);
+						if (nodes[i].domainTree[m].parentAddr!=domain_map[im.from[j+1]])
+						{
+							//fprintf(iatrace, " changing parent of %d from %d to %d\n",nodes[i].incomingTree[m].childAddr,
+							//	nodes[i].incomingTree[m].parentAddr,im.from[j+1]);
+							nodes[i].domainTree[m].parentAddr=domain_map[im.from[j+1]];
+						}
+						//else
+						//	fprintf(iatrace, " parent of %d is %d\n",nodes[i].incomingTree[m].childAddr,
+						//		nodes[i].incomingTree[m].parentAddr);
+					}
+					}
+				}
+			}
+			//CheckTree(&nodes[i],im.from,im.numfrom,iatrace);
+			// Forward the message if you are not final destination and possibly append yourself
+			index=find_node_in_f_table(&nodes[i], im.destAddr);
+			if (nodes[i].forwardingTable[index].interface<0) 
+				continue;
+			if (nodes[i].node_id==im.destAddr)
+				continue;
+			if (domain_map[im.from[0]]==domain_map[im.recepient])
+				samedomain = 1;
+			else
+				samedomain = 0;
+			fprintf(iatrace, "samedomain %d\n",samedomain);
+			if (nodes[i].forwardingTable[index].nextAddr!=nodes[i].node_id)
+			{
+				n=find_inc_node(nodes,nodes[i].forwardingTable[index].nextAddr, node_count);
+				if(nodes[i].forwardingTable[index].state==TODO && im.priority==HIGH)
+				{
+					if(im.numfrom<MAX_MESSAGE_SIZE)
+					{
+						array1[im.numfrom]=nodes[i].node_id;
+						nodes[i].forwardingTable[index].state=DONE;
+						if (n!=-1)
+						{
+						//fprintf(iatrace, "TIME %d: %d Sending3 message for dest %d by node %d to node %d interface %d mess count now %d\n",(int)(simclock()/(float)TU_SEC),nodes[i].node_id,
+						//nodes[i].forwardingTable[index].destAddr,array1[0],nodes[i].forwardingTable[index].nextAddr, 
+						//nodes[i].forwardingTable[index].interface, num_from_messages);
+                  				send incoming_message{nodes[i].forwardingTable[index].destAddr, array1, im.numfrom+1, 0,0,1,
+						nodes[i].forwardingTable[index].nextAddr, nodes[i].node_id,HIGH} to self
+						after FROM_DELAY;
+						num_from_messages++;
+						size_from_messages+=((6+im.numfrom)*sizeof(ADDRESS)+20);
+						}
+						else if (samedomain==0)
+						{
+						//fprintf(iatrace, "TIME %d: %d Sending4 message for dest %d by node %d to node %d interface %d mess count now %d\n",(int)(simclock()/(float)TU_SEC),nodes[i].node_id,
+						//nodes[i].forwardingTable[index].destAddr,array1[0],nodes[i].forwardingTable[index].nextAddr, 
+						//nodes[i].forwardingTable[index].interface, num_from_messages);
+                  				send incoming_message{nodes[i].forwardingTable[index].destAddr, array1, im.numfrom+1,0,0,1,
+							nodes[i].forwardingTable[index].nextAddr, nodes[i].node_id,HIGH} to bgp
+							after FROM_DELAY;
+						num_from_messages++;
+						size_from_messages+=((6+im.numfrom)*sizeof(ADDRESS)+20);
+						}
+
+					}
+					else
+					{
+						if (n!=-1)
+						{
+						num_from_messages++;
+						size_from_messages+=((5+im.numfrom)*sizeof(ADDRESS)+20);
+						//fprintf(iatrace, "TIME %d: %d Sending5 message for dest %d by node %d to node %d interface %d mess count now %d\n",(int)(simclock()/(float)TU_SEC),nodes[i].node_id,
+						//nodes[i].forwardingTable[index].destAddr,array1[0],nodes[i].forwardingTable[index].nextAddr, 
+						//nodes[i].forwardingTable[index].interface, num_from_messages);
+                  				send incoming_message{nodes[i].forwardingTable[index].destAddr, array1, im.numfrom, 0,0,
+							im.aggregatable, nodes[i].forwardingTable[index].nextAddr, nodes[i].node_id, HIGH} to self
+							after FROM_DELAY;
+						}
+						else if (samedomain==0)
+						{
+						num_from_messages++;
+						size_from_messages+=((5+im.numfrom)*sizeof(ADDRESS)+20);
+						//fprintf(iatrace, "TIME %d: %d Sending6 message for dest %d by node %d to node %d interface %d mess count now %d\n",(int)(simclock()/(float)TU_SEC),nodes[i].node_id,
+						//nodes[i].forwardingTable[index].destAddr,array1[0],nodes[i].forwardingTable[index].nextAddr, 
+						//nodes[i].forwardingTable[index].interface, num_from_messages);
+                  				send incoming_message{nodes[i].forwardingTable[index].destAddr, array1, im.numfrom, 0,0,
+							im.aggregatable, nodes[i].forwardingTable[index].nextAddr, nodes[i].node_id, HIGH} to bgp
+							after FROM_DELAY;
+						}
+					}
+				}
+				else if(im.aggregatable==1)
+				{
+					if(im.numfrom<MAX_MESSAGE_SIZE)
+					{
+						array1[im.numfrom]=nodes[i].node_id;
+						if (n!=-1)
+						{
+						//fprintf(iatrace, "TIME %d: %d Sending7 message for dest %d by node %d to node %d interface %d mess count now %d\n",(int)(simclock()/(float)TU_SEC),nodes[i].node_id,
+						//nodes[i].forwardingTable[index].destAddr,array1[0],nodes[i].forwardingTable[index].nextAddr, 
+						//nodes[i].forwardingTable[index].interface, num_from_messages);
+                  				send incoming_message{nodes[i].forwardingTable[index].destAddr, array1, im.numfrom+1, 0,0,0,
+							nodes[i].forwardingTable[index].nextAddr, nodes[i].node_id, im.priority} to self
+							after FROM_DELAY;		
+						num_from_messages++;
+						size_from_messages+=((6+im.numfrom)*sizeof(ADDRESS)+20);
+						}
+						else if (samedomain==0)
+						{
+						//fprintf(iatrace, "TIME %d: %d Sending8 message for dest %d by node %d to node %d interface %d mess count now %d\n",(int)(simclock()/(float)TU_SEC),nodes[i].node_id,
+						//nodes[i].forwardingTable[index].destAddr,array1[0],nodes[i].forwardingTable[index].nextAddr, 
+						//nodes[i].forwardingTable[index].interface, num_from_messages);
+                  				send incoming_message{nodes[i].forwardingTable[index].destAddr, array1, im.numfrom+1,0,0,0,
+							nodes[i].forwardingTable[index].nextAddr, nodes[i].node_id, im.priority} to bgp
+							after FROM_DELAY;
+						num_from_messages++;
+						size_from_messages+=((6+im.numfrom)*sizeof(ADDRESS)+20);
+						}
+					}
+					else
+					{
+						if (n!=-1)
+						{
+						//fprintf(iatrace, "TIME %d: %d Sending9 message for dest %d by node %d to node %d interface %d mess count now %d\n",(int)(simclock()/(float)TU_SEC),nodes[i].node_id,
+						//nodes[i].forwardingTable[index].destAddr,array1[0],nodes[i].forwardingTable[index].nextAddr, 
+						//nodes[i].forwardingTable[index].interface, num_from_messages);
+                  				send incoming_message{nodes[i].forwardingTable[index].destAddr, array1, im.numfrom, 0,0,
+							im.aggregatable, nodes[i].forwardingTable[index].nextAddr, nodes[i].node_id, im.priority} to self
+							after FROM_DELAY;
+						num_from_messages++;
+						size_from_messages+=((5+im.numfrom)*sizeof(ADDRESS)+20);
+						}
+						else if (samedomain==0)
+						{
+						//fprintf(iatrace, "TIME %d: %d Sending10 message for dest %d by node %d to node %d interface %d mess count now %d\n",(int)(simclock()/(float)TU_SEC),nodes[i].node_id,
+						//nodes[i].forwardingTable[index].destAddr,array1[0],nodes[i].forwardingTable[index].nextAddr, 
+						//nodes[i].forwardingTable[index].interface, num_from_messages);
+                  				send incoming_message{nodes[i].forwardingTable[index].destAddr, array1, im.numfrom, 0,0,
+							im.aggregatable,nodes[i].forwardingTable[index].nextAddr, nodes[i].node_id, im.priority} to bgp
+							after FROM_DELAY;
+						num_from_messages++;
+						size_from_messages+=((5+im.numfrom)*sizeof(ADDRESS)+20);
+						}
+					}
+				}
+				else
+				{
+					if (n!=-1)
+					{
+					//fprintf(iatrace, "TIME %d: %d Sending11 message for dest %d by node %d to node %d interface %d mess count now %d\n",(int)(simclock()/(float)TU_SEC),nodes[i].node_id,
+					//nodes[i].forwardingTable[index].destAddr,array1[0],nodes[i].forwardingTable[index].nextAddr, 
+					//nodes[i].forwardingTable[index].interface, num_from_messages);
+                  			send incoming_message{nodes[i].forwardingTable[index].destAddr, array1,im.numfrom,0,0,0,
+						nodes[i].forwardingTable[index].nextAddr, nodes[i].node_id, im.priority} to self
+						after FROM_DELAY;					
+					num_from_messages++;
+					size_from_messages+=((5+im.numfrom)*sizeof(ADDRESS)+20);
+					}
+					else if (samedomain==0)
+					{
+					//fprintf(iatrace,"Dest %d index %d in table %d\n",im.destAddr, index, nodes[i].forwardingTable[index].destAddr);
+					//fprintf(iatrace, "TIME %d: %d Sending12 message for dest %d by node %d to node %d interface %d mess count now %d\n",(int)(simclock()/(float)TU_SEC), nodes[i].node_id,
+					//nodes[i].forwardingTable[index].destAddr,array1[0],nodes[i].forwardingTable[index].nextAddr, 
+					//nodes[i].forwardingTable[index].interface, num_from_messages);
+                  			send incoming_message{nodes[i].forwardingTable[index].destAddr, array1,im.numfrom,0,0,0,
+						nodes[i].forwardingTable[index].nextAddr, nodes[i].node_id, im.priority} to bgp
+						after FROM_DELAY;
+					num_from_messages++;
+					size_from_messages+=((5+im.numfrom)*sizeof(ADDRESS)+20);
+					}			
+				}
+			}
+	   	
+		}
+	    	or
+	    	receive(routing_message rm)
+	    	{
+			// Receive message about the route change and update forwarding table
+		 	int index, i, dindex, changed=0;
+		 	fprintf(iatrace,"TIME %d: Node %d received new routing message for dest %d next %d int %d \n",
+				(int)((float)simclock()/TU_SEC),rm.nodeAddr, rm.destAddr, rm.nextAddr, rm.interface);
+		 	index=find_inc_node(nodes, rm.nodeAddr,node_count);
+		 	dindex=find_inc_node(nodes, rm.destAddr,node_count);
+		 	if (index==-1)
+		 	{
+				fprintf(stderr, "IA no such node %d\n",rm.nodeAddr);
+				continue;
+				exit(1);
+                 	}
+		 	i=find_node_in_f_table(&nodes[index],rm.destAddr);
+			if (i!=-1)
+			{
+			if (rm.interface!=-1)
+			{
+                 		nodes[index].forwardingTable[i].interface=rm.interface;
+                 		if (nodes[index].forwardingTable[i].nextAddr!=rm.nextAddr)
+					changed=1;
+                 		nodes[index].forwardingTable[i].nextAddr=rm.nextAddr;
+			}
+			else if (nodes[index].forwardingTable[i].nextAddr == rm.nextAddr)
+				{
+					fprintf(iatrace,"Node %d removing node %d from frowarding table\n",nodes[index],rm.destAddr);
+					RemoveFromForwardingTable(&nodes[index],rm.destAddr);
+				}
+			}
+			else //if (dindex!=-1)
+			{
+			//fprintf(iatrace, "adding node to forwarding table\n");
+			i=nodes[index].ftable_size++;
+                 	nodes[index].forwardingTable[i].destAddr=rm.destAddr;
+                 	nodes[index].forwardingTable[i].interface=rm.interface;
+                 	nodes[index].forwardingTable[i].nextAddr=rm.nextAddr;
+			changed=1;
+			}
+			//else
+			//	fprintf(iatrace, "Node %d is in another domain\n",rm.destAddr);
+		 	if(rm.nextAddr>=0 && rm.nextAddr!=rm.nodeAddr && nodes[index].forwardingTable[i].nextAddr!=DEFAULT_ADDRESS && changed) 
+                 		nodes[index].forwardingTable[i].state=TODO;
+		 	else
+                 		nodes[index].forwardingTable[i].state=DONE;
+		}
+	    	or
+		receive(incoming_route_query irq)
+		{
+			// Respond to a query from routing protocol in order to facilitate filtering 
+			int s, d, k, m;
+			s=find_inc_node(nodes, irq.source, node_count);
+			d=find_node_in_inc_table(&nodes[s], irq.destination);
+			if (d==-1)
+			{
+			m=find_node_in_dom_table(&nodes[s], domain_map[irq.destination]);
+			if (m==-1)
+			{
+			if (irq.source==irq.destination)
+				send incoming_route{irq.source, irq.destination, irq.source, -1} to irq.entity_name;
+			else
+				send incoming_route{irq.source, irq.destination, -1, -1} to irq.entity_name;
+			}
+			else
+			{
+				fprintf(iatrace,"looking for domain %d\n",1000+domain_map[irq.destination]);
+				m=find_child_node_in_tree(&nodes[s], 1000+domain_map[irq.destination]);
+				fprintf(iatrace,"m %d parent %d\n",m,nodes[s].incomingTree[m].parentAddr);
+				if (m!=-1)
+				{
+				d=find_node_in_f_table(&nodes[s], nodes[s].incomingTree[m].parentAddr);  
+				fprintf(iatrace,"In %d by %d next %d int %d\n",irq.source, irq.destination, 
+					nodes[s].forwardingTable[d].nextAddr, nodes[s].forwardingTable[d].interface);
+				send incoming_route{irq.source, irq.destination, 
+					nodes[s].forwardingTable[d].nextAddr, nodes[s].forwardingTable[d].interface} to irq.entity_name;
+				}
+				else
+				{	
+					m=find_node_in_dom_table(&nodes[s],domain_map[irq.destination]);
+					k=find_next_hop_from_int(&nodes[s],nodes[s].domainTable[m].interface, iatrace);
+					if (k==-1)
+						k=find_out_node(out_links,nodes[s].domainTable[m].interface,noutl);
+					fprintf(iatrace,"In %d by %d next %d int %d\n",irq.source, irq.destination, 
+					k, nodes[s].domainTable[m].interface);
+				        send incoming_route{irq.source, irq.destination, k, nodes[s].domainTable[m].interface} to irq.entity_name;
+				}
+			}
+			}
+			else
+			{
+			k=find_next_hop_from_int(&nodes[s],nodes[s].incomingTable[d].interface, iatrace);
+			//fprintf(iatrace,"For2 %d from %d next %d int %d\n",irq.source, irq.destination, k,  nodes[s].incomingTable[d].interface); 
+			send incoming_route{irq.source, irq.destination, k, nodes[s].incomingTable[d].interface} to irq.entity_name;
+			}
+		}
+	   	or 
+		receive (failed_link lf)
+		{
+
+			num_changes++;
+			// Receive message about link failure,just print out the current status, before failure		
+		  	fprintf(iatrace, "TIME %d: Failing link between %d and %d\n",(int)(simclock()/(float)TU_SEC),lf.fromNode,lf.toNode);  
+		  	for (i=0;i<node_count;i++)
+				PrintIncomingTable(&nodes[i], nodes[i].incomingTable, iatrace);
+		  	for (i=0;i<node_count;i++)
+				PrintIncomingTree(&nodes[i], nodes[i].incomingTree, iatrace);
+		}
+	   	or 
+		receive (link_add lm)
+		{
+			out_links[noutl].fromNode=lm.fromNode;
+			out_links[noutl].toNode=lm.toNode;
+			out_links[noutl].interface=lm.interface;
+			noutl++;
+		}
+	   	or 
+		receive (recovered_link lf)
+		{
+			num_changes++;
+			// Receive message about link recovery, just print out the current status, before recovery		
+		  	fprintf(iatrace, "TIME %d: Recovering link between %d and %d\n",(int)(simclock()/(float)TU_SEC),lf.fromNode,lf.toNode);  
+		  	for (i=0;i<node_count;i++)
+				PrintIncomingTable(&nodes[i], nodes[i].incomingTable, iatrace);
+		  	for (i=0;i<node_count;i++)
+				PrintIncomingTree(&nodes[i], nodes[i].incomingTree, iatrace);
+		}
+            	or
+	     	receive (Terminate tt)
+	      	{
+			// Receive request to quit
+		  	int i, tree_size=0, table_size=0;
+			for (i=0;i<node_count;i++)
+			{
+				tree_size+=(nodes[i].inc_tree_size*3*sizeof(int));
+				table_size+=(nodes[i].inc_table_size*(2*sizeof(int)+1));
+			}
+			if (node_count>0)
+				send IA_bandwidth_cost{idnum,size_from_messages, tree_size/node_count, table_size/node_count} to stat;
+			else
+				send IA_bandwidth_cost{idnum,size_from_messages, 0, 0} to stat;
+			if (node_count>0)
+			{
+			fprintf(iatrace,"\nTree size %d table size %d\n\n", tree_size/node_count, table_size/node_count);
+			fprintf(iatrace,"\n\n\n\nIA received terminate request\n\n");
+		  	for (i=0;i<node_count;i++)
+				PrintForwardingTable(&nodes[i],nodes[i].forwardingTable,node_count, iatrace);
+		  	for (i=0;i<node_count;i++)
+			{
+				PrintIncomingTable(&nodes[i], nodes[i].incomingTable, iatrace);
+				PrintDomainTable(&nodes[i], nodes[i].domainTable, iatrace);
+			}
+		 	for (i=0;i<node_count;i++)
+			{
+				PrintIncomingTree(&nodes[i], nodes[i].incomingTree, iatrace);
+				PrintDomainTree(&nodes[i], nodes[i].domainTree, iatrace);
+			}
+		 	for (i=0;i<node_count;i++)
+				PrintStarSet(&nodes[i], iatrace);
+			fprintf(iatrace, "\n\n\nNumber of topology changes %d\n",num_changes);
+			fprintf(iatrace, "Number of nodes %d\n",node_count);
+			fprintf(iatrace, "Number of links %d\n",num_links);
+			fprintf(iatrace, "\n\nNumber of FROM messages sent %d\n",num_from_messages);
+			fprintf(iatrace, "\tPer node %f\n",(float)num_from_messages/node_count);
+			fprintf(iatrace, "\tPer link %f\n",(float)num_from_messages/num_links);
+			fprintf(iatrace, "\tPer topology change %f\n",(float)num_from_messages/((num_changes==0)?1:num_changes));
+			fprintf(iatrace, "\n\nMemory requirement %d bytes\n",size_from_messages);
+			fprintf(iatrace, "\tPer node %f bytes\n",(float)size_from_messages/node_count);
+			fprintf(iatrace, "\tPer topology change %f bytes\n",(float)size_from_messages/((num_changes==0)?1:num_changes));
+			fprintf(iatrace, "\tPer link %f bytes\n",(float)size_from_messages/num_links);
+			fprintf(iatrace, "\n\nAverage size of FROM message is %f\n", (float)size_from_messages/num_from_messages);
+			for (i=0;i<noutl;i++)
+				fprintf(iatrace,"%d\t%d\t%d\n",out_links[i].fromNode, out_links[i].toNode,out_links[i].interface);
+			}
+		 	break;
+	      	}
+		or 	
+		timeout in (10);
+	} 
+} /* IA */
+
+
+
+
+
+
+
+
+
