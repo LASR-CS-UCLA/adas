@@ -1,0 +1,98 @@
+		Changes to accomodate real IP addresses
+
+Changes in input format
+-----------------------
+
+- list all domain prefixes and masks in lines after "domains: 
+num_domains". Prefix is like IP address,represented in dotted notation. 
+Mask is given after the prefix and "/". It can be any number from 1 to 31 
+inclusive. Prefixes can not start with number higher than 127 (so 
+127.12.12.12 is legal prefix but 128.12.12.12 is not).
+
+- senders don't have receiver numbers and prefixes in spec, after 
+sender's type next parameter is type of traffic.
+
+- before links but after all nodes, specify which sender sends to which 
+receiver by saying:
+	"bind:send_index,rec_index"
+indexes are, like before, line numbers in topology file
+
+- IP addresses of nodes are automatically generated. Say your domain 
+address is 121.23.34.0/24. Then first node in topology file will have IP 
+address: 121.23.34.0, next one 121.23.34.1, etc. so you can deduce which 
+node will have which address. Beware, if you say that domain address is 
+121.23.34.10 first node will still have address 121.23.34.0 since last 
+byte is masked out.
+
+Changes in fail.txt
+-------------------
+
+Format of fail.txt now has to contain real IP addresses, so it is given 
+as:
+
+Time_1
+IP_address_1
+IP_address_2
+Time_2
+IP_address_3
+IP_address_4
+...
+
+Addresses are in dotted notation.
+
+Changes in directory structure of repository
+--------------------------------------------
+
+directory sim is now organized as follows:
+ bin - directory with all classes and exe version of code
+ data - directory with fail.txt
+ src - directory with all source code, it contains
+	gui - directory with GUI Java files
+ 	sim - directory with .pc files
+	some C files
+  topologies - all topologies I could generate in new format, gt-itm and 
+topology generator are NOT compliant with new version of the code
+  traces - all traces
+
+Changes in Makefile
+-------------------
+
+Makefile is changed so it can compile Parsec code on Redhat 7. It uses 
+egcs insteaqd of gcc and takes into account all this changes in code 
+described above. Check it to see how it fits into your configuration.
+	
+What is supported?
+------------------
+
+Topology read from file
+Generate topology in GUI and run simulation
+Write generated topology from GUI into file
+
+RIP works with failures/recoveries, it still has the problem if you 
+recover the link that did not exist previously, so avoid that
+
+Filtering is cutt off right now, best parameters to use while running are
+
+irlsim port_num 0 0 0 0 
+
+What are new functions for domains?
+-----------------------------------
+
+sim/src/gui/IPAddress.java - class that represents IP address, has a lot 
+of utility printing/parsing functions
+
+sim/src/gui/Domain.java - class that represents domain with prefix and 
+mask, has a lot of utility printing/parsing functions
+
+All domains are passed to sim/src/sim/gui-driver.pc that can then create a 
+new structure and pass info to BGP or Channel.... Just add the code after 
+ADD_DOMAIN in switch for check_request
+
+All nodes in entities have field "address" which is their IP address in 
+long format
+
+In routing entries address is used for node id.
+
+There are printIPAddress and parseIPAddress utility functions in 
+sim/src/ParsecSimulation.c
+

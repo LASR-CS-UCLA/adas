@@ -1,0 +1,75 @@
+The Ingress Filtering Simulation consists of two parts - a network simulator written in Parsec and a
+network animator written in Java. These two parts communicate through socket mechanism during
+simulation. 
+
+In order to run the simulation you must perform the following steps:
+
+1. Make sure that your PATH environment variable contains path to javac and java commands
+(usually in /usr/local/java/bin or /usr/local/jdk_some_version_number/bin directory), and
+also to pcc command (find out what is the name of directory where Parsec is installed, and
+include this path + /bin in your PATH). Also make sure that current directory is in the PATH
+(you should have . as part of the PATH)
+
+2. Make sure that you have defined environment variables PCC_CC and PCC_DIRECTORY because without them Parsec will not
+compile files properly. PCC_CC shoud point to your gcc compiler and PCC_DIRECTORY to the folder that contains parsec
+instalation, including this folder (for instance, for me Parsec compiler is in /home/sunshine/parsec/bin, so my
+PCC_DIRECTORY will be /home/sunshine/parsec).
+
+3. Make sure that you have defined environment variables CLASSPATH and
+LD_LIBRARY_PATH. CLASSPATH should include . and path to classes.zip or
+src.jar (usually in /usr/local/java_version/lib or
+/usr/local/java_version/ directory). LD_LIBRARY_PATH should include . and
+path to general Java libraries (usually in /usr/local/java_version/lib)
+and Java libraries specific to your OS (for Linux it is i386 directory in
+Java lib folder, but usually it is a directory in Java lib folder with
+your OS name)
+
+4. Change Makefile in the following way:
+
+for JAVAC specify path to javac command on your machine
+for JAVAINCL specify Java include directories on your machine, usually
+these are include/ and include/your_operating_system in Java directory
+
+5. From command line run
+
+make clean
+make depend (on some machines it will not work but it doesn't change anything)
+make
+
+or 
+
+comp (a script that should run the above three commands)
+
+6. Once the compilation is successful (and the irlsim executable is created in your
+directory) you can run the program. for this you need to open 2 terminal windows, go to
+your directory and:
+	- in the first window type
+		unlimit (this should let the program use as big stack as it needs)
+		irlsim port_number 1 1 1
+	- in the second window type
+		java Main -port port_number
+
+port_number can be any number from 1024 up to ... I forgot but at least 10000;) and it must
+be same in both calls.
+
+Previous example will open the GUI. To load the topology file you can go to 
+File->Load topology and choose one file from topologies directory. To refresh the
+screen if it freezes activate the window by clicking on it. Red lines 
+represent links between senders and receivers, so they tell you which 
+sender should send packet to which receivers. File fail.txt tells the simulation 
+when and which link should fail. Check the box "No GUI participation" if you want 
+faster simulation without animation. Enter the length of the simulation and click 
+"Simulate N steps". After it is done click "File->Quit". Directory traces will hold all 
+data used for algorithm evaluation. Files rip_somenumber hold RIP routing information for 
+one domain. File bgpsimout holds BGP routing information for interdomain routing. File 
+statistics.txt holds info about total number of packets dropped or filtered, sent and received. 
+File packetdata.txt holds info per each packet that is dropped for spam.
+
+To save trace results in the file instead on the screen redirect the output by typing
+	>filename irlsim port_number 1 1 1
+
+on the command line instead of
+
+	irlsim port_number 1 1 1
+
+
