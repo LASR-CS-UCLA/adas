@@ -779,7 +779,7 @@ public class Graph extends JFrame implements ActionListener, ItemListener, TextL
 		catch (java.io.IOException e) {
 			System.out.println("FILE I/O Error");
 		}
-		my_panel.setSize(maxx, maxy);
+		my_panel.setSize(maxx+20, maxy+20);
 		my_panel.repaint();
 		System.out.println("Repaint called");
   } // LoadTopology_V2()

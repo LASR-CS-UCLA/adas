@@ -548,9 +548,8 @@ ParsecSimulation.o: ./include/Common.h ./include/Util.h /usr/include/assert.h
 ./rip/bellmanford.o: /usr/include/bits/huge_val.h /usr/include/bits/mathdef.h
 ./rip/bellmanford.o: /usr/include/bits/mathcalls.h
 ./rip/bellmanford.o: /usr/lib/gcc-lib/i386-redhat-linux/egcs-2.91.66/include/float.h
-./rip/bellmanford.o: include/dvmrp.h ./rip/bellmanford.h rip/ripvars.h
-./rip/bellmanford.o: ./include/messages.h /usr/include/limits.h
-./rip/bellmanford.o: /usr/include/bits/posix1_lim.h
+./rip/bellmanford.o: ./rip/bellmanford.h rip/ripvars.h ./include/messages.h
+./rip/bellmanford.o: /usr/include/limits.h /usr/include/bits/posix1_lim.h
 ./rip/bellmanford.o: /usr/include/bits/local_lim.h
 ./rip/bellmanford.o: /usr/include/linux/limits.h
 ./rip/bellmanford.o: /usr/include/bits/posix2_lim.h
