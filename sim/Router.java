@@ -17,11 +17,9 @@ class Router extends Node {
 		if (this.rtype == IROUTER) {
 				fixedColor = nodeColor = new Color(0, 200, 200);
 	  
-				System.out.println("Painting Internal Router");
 	}
 	else {
 	  fixedColor = nodeColor = new Color(0,150,150);
-	  System.out.println("Painting External Router");
 	}
 
     selectColor = Color.green;

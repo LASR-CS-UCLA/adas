@@ -9,7 +9,7 @@ import java.io.*;
 
 ///////////////////////////////////////////////////////////////////////
 
-public class Graph extends JFrame implements ActionListener, ItemListener,
+public class Graph extends Frame implements ActionListener, ItemListener,
 TextListener, WindowListener, ComponentListener
 {
   final public static int IROUTER=0, BROUTER=1;
@@ -26,7 +26,6 @@ TextListener, WindowListener, ComponentListener
 		sans_serif6 = new Font("SansSerif", Font.PLAIN, 6);
 		sans_serif8 = new Font("SansSerif", Font.PLAIN, 8);
 	}	 
-  FileDialog f;	
   MenuBar my_menubar;
   Button ZoomIn, ZoomOut;
   GraphPanel my_panel;
@@ -111,7 +110,7 @@ TextListener, WindowListener, ComponentListener
 			System.exit(0);
 		} // batch mode
     
-    getContentPane().setLayout(new BorderLayout());
+    setLayout(new BorderLayout());
     //setLayout(gridbag);
 
     my_menubar = new MenuBar();
@@ -127,22 +126,22 @@ TextListener, WindowListener, ComponentListener
 	Adjustable va=s.getVAdjustable();
 	ha.addAdjustmentListener(my_panel);
 	va.addAdjustmentListener(my_panel);
-	getContentPane().add("Center", s);
+	add("Center", s);
 	Panel north = new Panel();
-    	getContentPane().add("North", north);
+    	add("North", north);
     	north.setLayout(gridbag);
 
     Panel south = new Panel();
-    getContentPane().add("South", south);
+    add("South", south);
     south.setLayout(gridbag);
 
     statuspanel = new ScrollPane(ScrollPane.SCROLLBARS_AS_NEEDED);
     //statuspanel.setSize(150, 400);
     statuspanel.setSize(150, 300);
-		legend = new  Legend(my_panel);
+    legend = new  Legend(my_panel);
     statuspanel.add(legend);
 
-    //getContentPane().add("East", statuspanel);
+    //add("East", statuspanel);
 	
 
     //System.out.println("groupInfo WAS here");
@@ -371,7 +370,6 @@ TextListener, WindowListener, ComponentListener
 				my_panel.simulation.QuitSimulation();
 				System.exit(0);
       }
-			System.out.println("Here");
 
 			if (menuItemName.equals("Load Topology"))
 			{
@@ -632,7 +630,6 @@ TextListener, WindowListener, ComponentListener
     else
       pfont = new Font("SansSerif", Font.PLAIN, 4);
 
-	System.out.println("Printing Topology");
 
 	my_panel.drawCanvas(page, Color.white, pfont, pfont, xoffset, yoffset,
 						xscale, yscale);
@@ -641,7 +638,6 @@ TextListener, WindowListener, ComponentListener
 
 	page.dispose();
 	pj.end();
-	System.out.println("Finished printing topology");
   } /* printTopology() */	
 
 
@@ -652,8 +648,10 @@ TextListener, WindowListener, ComponentListener
 	
 	
 	  System.out.println("Graph.LoadTopology was called");
-	  
+	  FileDialog f;	
+
 	  f = new FileDialog(this, "Load Topology", FileDialog.LOAD);
+	  f.addComponentListener(this);
 	  f.show();	                        // Display the dialog and block.
 	  
 	  f.hide();
@@ -668,7 +666,6 @@ TextListener, WindowListener, ComponentListener
 		  return;
 	  System.out.println("filename = " + filename);
 	  
-          System.out.println("Hiding");
 	  my_panel.changed=true;
 	  try {
 		  FileInputStream x = new FileInputStream(filename);
@@ -785,19 +782,14 @@ TextListener, WindowListener, ComponentListener
 		catch (java.io.IOException e) {
 			System.out.println("FILE I/O Error");
 		}
-		System.out.println("v2");
 		my_panel.setSize(maxx+20, maxy+20);
-		System.out.println("before");
 		my_panel.changed=true;
 		my_panel.repaint();
-		System.out.println("after");
-		System.out.println("Repaint was called from ltv2");
   } // LoadTopology_V2()
 	
 
   private void LoadTopology_legacy(String filename) {
 
-		System.out.println("------------------legacy----------");
 		int x_pos, y_pos, domainnum, s;
 		boolean tcp = false ;
 		InputStreamReader y;
@@ -842,17 +834,17 @@ TextListener, WindowListener, ComponentListener
 										   my_panel.simulation.
 										   AddRouter(IROUTER,domainnum),
 										   domainnum, IROUTER);
-						System.out.println("Adding Interior Router: "
-										   + i + "at domain: "+
-										   domainnum);
+						//System.out.println("Adding Interior Router: "
+						//				   + i + "at domain: "+
+						//				   domainnum);
 					} else {
 						my_panel.addRouter("Router "+i, x_pos, y_pos,
 										   my_panel.simulation.
 										   AddRouter(BROUTER, domainnum),
 										   domainnum, BROUTER);
-						System.out.println("Adding Exterior Router: " + i
-										   + " at domain: "+
-										   domainnum);
+						//System.out.println("Adding Exterior Router: " + i
+						//				   + " at domain: "+
+						//				   domainnum);
 					}
 				} /* Routers */
 				else if (val == Graph.BB) { /* Bandwidth Brokers */
@@ -863,21 +855,21 @@ TextListener, WindowListener, ComponentListener
 												 my_panel.simulation.
 												 AddBB(domainnum),
 												 domainnum);
-					System.out.println("Adding Bandwidth Broker: " + i +
-														 " at domain: "+ domainnum);
+					//System.out.println("Adding Bandwidth Broker: " + i +
+					//									 " at domain: "+ domainnum);
 				}
 				else if (val == Graph.SENDER) { /* Senders */
 					// Get Mcast: GET Tspecs
 					double ts[] = new double[Sender.PARAMS];
 					int recs[] = new int[Sender.NUM_OF_RECS];
-					int num_of_recs, k;
+					int num_of_recs=0, k;
 		                       
                    			domainnum = Integer.parseInt(input.readLine());
 					if (Integer.parseInt(input.readLine()) == Graph.TCP_SENDER) {
-						System.out.println("Loading TCP Sender");
+						//System.out.println("Loading TCP Sender");
 						tcp = true;
 					} else
-						System.out.println("Loading UDP Sender");
+						//System.out.println("Loading UDP Sender");
 					
 					num_of_recs = Integer.parseInt(input.readLine());
 
@@ -891,8 +883,8 @@ TextListener, WindowListener, ComponentListener
 									
 					for (k = 0; k < Sender.PARAMS; k++) {
 						ts[k] = Double.valueOf(input.readLine()).doubleValue();
-						if(!tcp)
-							System.out.println("LOADING TSPECS " + ts[k]);
+						//if(!tcp)
+						//	System.out.println("LOADING TSPECS " + ts[k]);
 					}
 
 					if(tcp) {
@@ -902,13 +894,13 @@ TextListener, WindowListener, ComponentListener
 						tcp = false;
 						switch(sender_type) {
 							case Sender.TCP_TELNET:
-								System.out.println("Telnet sender: " + s);
+								//System.out.println("Telnet sender: " + s);
 								break;
 							case Sender.TCP_FTP:
-								System.out.println("FTP sender: " + s);
+								//System.out.println("FTP sender: " + s);
 								break;
 							default:
-								System.out.println("Unknown TCP sender type!");
+								//System.out.println("Unknown TCP sender type!");
 						}
 					} else {
 						s = my_panel.simulation.AddSender(domainnum,recs, ts, num_of_recs,
@@ -916,18 +908,18 @@ TextListener, WindowListener, ComponentListener
 			
 						switch(sender_type) {	
 							case Sender.EXPO:
-								System.out.println("Exponential sender: " + s);
+								//System.out.println("Exponential sender: " + s);
 								break;
 							case Sender.CONSTANT:
-								System.out.println("Constant sender: " + s);
+								//System.out.println("Constant sender: " + s);
 							case Sender.PARETO:
-								System.out.println("Pareto sender: " + s);
+								//System.out.println("Pareto sender: " + s);
 								break;
 							case Sender.FARIMA:
-								System.out.println("fARIMA sender: " + s);
+								//System.out.println("fARIMA sender: " + s);
 								break;
 							default:
-								System.out.println("Unknown UDP sender type!");
+								//System.out.println("Unknown UDP sender type!");
 						}
 					}
 					my_panel.addSender("Sender "+i, num_of_recs,
@@ -937,10 +929,10 @@ TextListener, WindowListener, ComponentListener
 					for (k = 0; k < Sender.PARAMS; k++) {
 						((Sender)my_panel.nodes[i]).params[k] = ts[k];
 					}
-					System.out.println("Num of Receivers: " + num_of_recs);
+					//System.out.println("Num of Receivers: " + num_of_recs);
 					for (k = 0; k < Sender.NUM_OF_RECS; k++) {
 						((Sender)my_panel.nodes[i]).dest_addr[k] = recs[k];
-						System.out.println("Destination["+k+"]: "+recs[k]);
+						//System.out.println("Destination["+k+"]: "+recs[k]);
 					}
 					
 					((Sender)my_panel.nodes[i]).sender_type = sender_type;
@@ -974,7 +966,7 @@ TextListener, WindowListener, ComponentListener
 					int r;
 					if(tcp) {
 						r = my_panel.simulation.AddTCPReceiver(domainnum);
-						System.out.println("Adding TCP Receiver: " + r);
+						//System.out.println("Adding TCP Receiver: " + r);
 					}
 					else {
 						if (groupindex == -1)
@@ -982,7 +974,7 @@ TextListener, WindowListener, ComponentListener
 						else
 							r = my_panel.simulation.
 								AddReceiver(domainnum,(int)my_panel.mcast[groupindex].addr, filt);
-						System.out.println("Adding UDP Receiver: " + r);
+						//System.out.println("Adding UDP Receiver: " + r);
 					}
 					my_panel.addReceiver("Receiver "+i,
 															 Integer.parseInt(input.readLine()),
@@ -1015,8 +1007,7 @@ TextListener, WindowListener, ComponentListener
 				my_panel.addEdge(from, to, len, delay, bw, 0, 0, 0, Edge.QUESIZE,
 												 Edge.PQUESIZE);
 				
-				System.out.println("Adding edge " + from + " <-> " + to +
-													 " Delay: " + delay + " Bw: " + bw);
+				//System.out.println("Adding edge " + from + " <-> " + to + " Delay: " + delay + " Bw: " + bw);
 			}	
 	  
 			x.close();
@@ -1026,7 +1017,7 @@ TextListener, WindowListener, ComponentListener
 		}
 		my_panel.changed=true;
 		my_panel.repaint();
-		System.out.println("Repaint called");
+		//System.out.println("Repaint called");
   } // LoadTopology_Legacy() 
   
   private void LoadState() {
@@ -1135,9 +1126,7 @@ TextListener, WindowListener, ComponentListener
 										 for (int k = 0; k < Sender.PARAMS; k++) {
 												 line += ((Sender)my_panel.nodes[i]).params[k];
 												 line += ",";
-												 System.out.println("SAVING TSPECS " +
-																						((Sender)my_panel.nodes[i]).
-																						params[k]);
+										//System.out.println("SAVING TSPECS " +((Sender)my_panel.nodes[i]).params[k]);
 										 }
 								 }
 						 } else { // it is a receiver
@@ -1206,10 +1195,10 @@ TextListener, WindowListener, ComponentListener
 						 line += (int)my_panel.edges[i].pquesize;
 						 
 						 output.println(line);
-						 System.out.println("Link " + my_panel.edges[i].from + "->" +
-																my_panel.edges[i].to + "delay: " +
-																my_panel.edges[i].delay + " bw: " +
-																my_panel.edges[i].bw);
+						 //System.out.println("Link " + my_panel.edges[i].from + "->" +
+						//										my_panel.edges[i].to + "delay:" +
+						//										my_panel.edges[i].delay + "bw: " +
+						//										my_panel.edges[i].bw);
 				 } // all edges 
 
 	  if(output.checkError()) {
@@ -1289,14 +1278,12 @@ TextListener, WindowListener, ComponentListener
 		// Next find the real number of receivers
 		rec_pos = rest.indexOf(",");
 		numrec = rest.substring(0,rec_pos);
-		System.out.println("Number of receivers: " + numrec);
 		num_of_recs = (new Integer(numrec)).intValue();
 		rest = rest.substring(rec_pos+1);
 		
 		for(k= 0; k < num_of_recs; k++) {
 			rec_pos = rest.indexOf(",");
 			receiver = rest.substring(0,rec_pos);
-			System.out.println("Adding receiver:" +receiver);
 			recs[k] = (new Integer(receiver)).intValue();
 			rest = rest.substring(rec_pos+1);
 		}
@@ -1319,7 +1306,7 @@ TextListener, WindowListener, ComponentListener
 		else if(stype.equals("farima"))
 			sender_type = Sender.FARIMA;
 		else {
-			System.out.println("Unknown sender type: " + stype);
+			//System.out.println("Unknown sender type: " + stype);
 			sender_type = -1;
 		}
 			
@@ -1333,7 +1320,7 @@ TextListener, WindowListener, ComponentListener
 		else if(straffic.equals("be"))
 			sender_traffic = Sender.BE;
 		else {
-			System.out.println("Unknown sender traffic: " + straffic);
+			//System.out.println("Unknown sender traffic: " + straffic);
 			sender_traffic = -1;
 		}
 				 
@@ -1345,7 +1332,7 @@ TextListener, WindowListener, ComponentListener
 			for(k=0; k < Sender.PARAMS; k++) {
 				rec_pos = rest.indexOf(",");
 				tss = rest.substring(0,rec_pos);
-				System.out.println("ts["+k+"]:" +tss);
+				//System.out.println("ts["+k+"]:" +tss);
 				ts[k] = (new Double(tss)).doubleValue();
 				rest = rest.substring(rec_pos+1);
 			}
@@ -1391,7 +1378,7 @@ TextListener, WindowListener, ComponentListener
 					}
 				} else {
 					// We should see the "start" tag
-					System.out.println("Holly crap!");
+					//System.out.println("Holly crap!");
 					start = -1;
 					data = -1;
 					sleep = -1;
@@ -1413,17 +1400,15 @@ TextListener, WindowListener, ComponentListener
 			data = -1;
 			start = -1;
 		}
-		System.out.println("x is "+x_poss + " y is "+ y_poss); 	
+		//System.out.println("x is "+x_poss + " y is "+ y_poss); 	
 		x_pos = (new Integer(x_poss)).intValue();
 		y_pos = (new Integer(y_poss)).intValue();
 		if (x_pos>maxx) maxx=x_pos;
-			System.out.println("X "+x_pos+" maxx "+maxx);
 		if (y_pos>maxy) maxy=y_pos;		
 		if(trans_type.equals("tcp")) {
 			// This is a TCP sender
-			System.out.println("Loading TCP Sender");
-			System.out.println("TCP Sender, data:" + data + " sleep: "
-													 +sleep + " start: " + start);
+			//System.out.println("Loading TCP Sender");
+			//System.out.println("TCP Sender, data:" + data + " sleep: "+sleep + " start: " + start);
 			s = my_panel.simulation.AddTCPSender(domain, recs, 0, num_of_recs, sender_type, sender_traffic,
 				data, sleep, start);
 			my_panel.addTCPSender("Sender "+cur_node, num_of_recs,
@@ -1431,10 +1416,10 @@ TextListener, WindowListener, ComponentListener
 														data, sleep, start);
 			switch(sender_type) {
 				case Sender.TCP_TELNET:
-					System.out.println("Telnet sender: " + s);
+					//System.out.println("Telnet sender: " + s);
 					break;
 				case Sender.TCP_FTP:
-					System.out.println("FTP sender: " + s);
+					//System.out.println("FTP sender: " + s);
 					break;
 			}
 		} else if(trans_type.equals("udp")) {
@@ -1445,15 +1430,15 @@ TextListener, WindowListener, ComponentListener
 												 sleep);
 			switch(sender_type) {
 				case Sender.EXPO:
-					System.out.println("Exponential sender: " + s);
+					//System.out.println("Exponential sender: " + s);
 					break;
 				case Sender.CONSTANT:
-					System.out.println("Constant sender: " + s);
+					//System.out.println("Constant sender: " + s);
 				case Sender.PARETO:
-					System.out.println("Pareto sender: " + s);
+					//System.out.println("Pareto sender: " + s);
 					break;
 				case Sender.FARIMA:
-					System.out.println("fARIMA sender: " + s);
+					//System.out.println("fARIMA sender: " + s);
 					break;
 			}
 		} else {
@@ -1465,7 +1450,7 @@ TextListener, WindowListener, ComponentListener
 		}
 		for (k = 0; k < Sender.NUM_OF_RECS; k++) {
 			((Sender)my_panel.nodes[cur_node]).dest_addr[k] = recs[k];
-			System.out.println("Destination["+k+"]: "+recs[k]);
+			//System.out.println("Destination["+k+"]: "+recs[k]);
 		}
 
 		((Sender)my_panel.nodes[cur_node]).sender_type = sender_type;
@@ -1504,9 +1489,9 @@ TextListener, WindowListener, ComponentListener
 												 AddRouter(IROUTER,domainnum),
 												 domainnum, IROUTER);
 			
-			System.out.println("Adding Interior Router: "
-												 + cur_node + "at domain: "+
-												 domainnum);
+			//System.out.println("Adding Interior Router: "
+			//									 + cur_node + "at domain: "+
+			//									 domainnum);
 	}
 
 	private void LoadBRouter(String command_args, int cur_node) {
@@ -1532,9 +1517,9 @@ TextListener, WindowListener, ComponentListener
 												 AddRouter(BROUTER,domainnum),
 												 domainnum, BROUTER);
 			
-			System.out.println("Adding Border Router: "
-												 + cur_node + "at domain: "+
-												 domainnum);
+			//System.out.println("Adding Border Router: "
+			//									 + cur_node + "at domain: "+
+			//									 domainnum);
 	} // LoadBRouter()
 
 	private void LoadBB(String command_args, int cur_node) {
@@ -1560,9 +1545,9 @@ TextListener, WindowListener, ComponentListener
 												 AddBB(domainnum),
 												 domainnum);
 			
-			System.out.println("Adding Bandwidth Broker: " + 
-												 + cur_node + "at domain: "+
-												 domainnum);
+			//System.out.println("Adding Bandwidth Broker: " + 
+			//									 + cur_node + "at domain: "+
+			//									 domainnum);
 	} // LoadBB()
 
 	private void LoadReceiver(String command_args, int cur_node) {
@@ -1608,14 +1593,14 @@ TextListener, WindowListener, ComponentListener
 
 			if(trans_type.equals("tcp")) {
 					r = my_panel.simulation.AddTCPReceiver(domain);
-					System.out.println("Adding TCP Receiver: " + r);
+					//System.out.println("Adding TCP Receiver: " + r);
 			} else {
 					if (index == -1)
 						r = my_panel.simulation.AddReceiver(domain,-1, filt);
 					else
 						r = my_panel.simulation.
 							AddReceiver(domain,(int)my_panel.mcast[index].addr,filt);
-					System.out.println("Adding UDP Receiver: " + r);
+					//System.out.println("Adding UDP Receiver: " + r);
 			}
 		  
 			my_panel.addReceiver("Receiver "+cur_node,
@@ -1684,7 +1669,7 @@ TextListener, WindowListener, ComponentListener
 		} else
 			quetype_string = rest.substring(start+1);
 		
-		System.out.println("quetype_string:**"+quetype_string+"**");
+		//System.out.println("quetype_string:**"+quetype_string+"**");
 		
 		red = (new Integer(quetype_string)).intValue();
 
@@ -1693,7 +1678,7 @@ TextListener, WindowListener, ComponentListener
 			rest = rest.substring(type_end+1);
 			spos = rest.indexOf(",");
 			minthres_string = rest.substring(0, spos);
-			System.out.println("minthres_string: "+minthres_string);
+			//System.out.println("minthres_string: "+minthres_string);
 			min_thres = (new Integer(minthres_string)).intValue();
 
 			rest = rest.substring(spos+1);
@@ -1706,19 +1691,19 @@ TextListener, WindowListener, ComponentListener
 				
 				ques = rest.substring(0,spos);
 				quesize = (new Integer(ques)).intValue();
-				System.out.println("Quesize: "+quesize);
+				//System.out.println("Quesize: "+quesize);
 				
 				
 				pques = rest.substring(spos+1);
 				pquesize = (new Integer(pques)).intValue();
-				System.out.println("PQuesize: " + pquesize);
+				//System.out.println("PQuesize: " + pquesize);
 			} else {
 				/* Use default queue sizes */
 				maxthres_string = rest.substring(spos+1);
 				quesize = Edge.QUESIZE;
 				pquesize = Edge.PQUESIZE;
 			}
-			System.out.println("maxthres_string: "+maxthres_string);
+			//System.out.println("maxthres_string: "+maxthres_string);
 			max_thres = (new Integer(maxthres_string)).intValue();
 		} else {
 			/* this is a taildrop link */
@@ -1730,12 +1715,12 @@ TextListener, WindowListener, ComponentListener
 
 				ques = rest.substring(0,spos);
 				quesize = (new Integer(ques)).intValue();
-				System.out.println("Quesize: "+quesize);
+				//System.out.println("Quesize: "+quesize);
 				
 				
 				pques = rest.substring(spos+1);
 				pquesize = (new Integer(pques)).intValue();
-				System.out.println("PQuesize: " + pquesize);
+				//System.out.println("PQuesize: " + pquesize);
 				
 			} else {
 				/* use default queue sizes */
@@ -1748,8 +1733,8 @@ TextListener, WindowListener, ComponentListener
 
 		my_panel.addEdge(from, to, len, delay, bw, red, min_thres,
 										 max_thres, quesize, pquesize);
-		System.out.println("Adding edge, type:" + red +","+ from + " <-> " + to +
-											 " Delay: " + delay + " Bw: " + bw);
+		//System.out.println("Adding edge, type:" + red +","+ from + " <-> " + to +
+		//									 " Delay: " + delay + " Bw: " + bw);
 			
 	} //LoadLink()
 
@@ -1833,78 +1818,80 @@ TextListener, WindowListener, ComponentListener
 			proto = (new Integer(pns)).intValue();
 		}
 
-		System.out.println("Adding tracer at node:"+node+","+src+"->"+dst+" proto:"
-											 + proto);
+		//System.out.println("Adding tracer at node:"+node+","+src+"->"+dst+" proto:"
+		//									 + proto);
 		return(my_panel.addTracer(node, src, dst, proto));
 	} //LoadTracer()
 
 public void windowClosed(WindowEvent e)
 {
- 	System.out.println("closed");	
+ 	//System.out.println("closed");	
 	my_panel.simulation.QuitSimulation();
 	System.exit(0);
 }
 
 public void windowIconified(WindowEvent e)
 {
- 	System.out.println("iconified");
+ 	//System.out.println("iconified");
 }
 
 public void windowActivated(WindowEvent e)
 {
- 	System.out.println("activated");
+ 	//System.out.println("activated");
   	my_panel.changed=true;
    	my_panel.repaint();
 }
 
 public void windowClosing(WindowEvent e)
 {
- 	System.out.println("closing");
+ 	//System.out.println("closing");
 	my_panel.simulation.QuitSimulation();
 	System.exit(0);
 }
 
 public void windowDeactivated(WindowEvent e)
 {
- 	System.out.println("deactivated");
+ 	//System.out.println("deactivated");
   	my_panel.changed=true;
    	my_panel.repaint();
 }
 
 public void windowDeiconified(WindowEvent e)
 {
- 	System.out.println("deiconified");
+ 	//System.out.println("deiconified");
   	my_panel.changed=true;
    	my_panel.repaint();
 }
 
 public void windowOpened(WindowEvent e)
 {
- 	System.out.println("Opened");
+ 	//System.out.println("Opened");
   	my_panel.changed=true;
    	my_panel.repaint();
 }
 
 public void componentHidden(ComponentEvent e)
 {
- 	System.out.println("hidden");
+ 	//System.out.println("hidden");
+  	my_panel.changed=true;
+   	my_panel.repaint();
 }
 
 public void componentShown(ComponentEvent e)
 {
- 	System.out.println("shown");
+ 	//System.out.println("shown");
 	my_panel.changed=true;
 	my_panel.repaint();
 }
 
 public void componentMoved(ComponentEvent e)
 {
- 	System.out.println("moved");
+ 	//System.out.println("moved");
 }
 
 public void componentResized(ComponentEvent e)
 {
- 	System.out.println("resized");
+ 	//System.out.println("resized");
 	my_panel.changed=true;
 	my_panel.repaint();
 }
@@ -1918,7 +1905,7 @@ class Main
   private static String[] debugArgs;
   
   public static void main(String args[]) {
-    System.out.println("Starting Java Main");
+    //System.out.println("Starting Java Main");
     int serverPort = 0;
 		serverPort = ProcessArgs(args);
     Graph it = new Graph(serverPort, debugArgs);
@@ -1930,7 +1917,7 @@ class Main
     int i, j;
     
     for (i = 0; i < args.length; i++) {
-      System.out.println("Arg "+i+" = "+args[i]);
+      //System.out.println("Arg "+i+" = "+args[i]);
       if (args[i].compareTo("-port") == 0) {
 				i++;
 				serverPort = Integer.parseInt(args[i]);
@@ -1948,7 +1935,7 @@ class Main
 				j = j + 2;
       }
       debugArgs[i] = new String(args[j]);
-      System.out.println("debugArgs[" + i + "] = " + debugArgs[i]);
+      //System.out.println("debugArgs[" + i + "] = " + debugArgs[i]);
     }
     /* kostas: */
     // System.out.println("Exiting from Process args with port " + serverPort);

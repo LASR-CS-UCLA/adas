@@ -35,7 +35,7 @@ static int first_time = 1;
  */
 JNIEXPORT jint JNICALL Java_ParsecSimulation_NativeInitialize  (JNIEnv *env, jobject obj, jint serverPort, jobjectArray array)
 {
-    printf("Native: Initialize\n");
+    //printf("Native: Initialize\n");
     gPort = (int) serverPort;
 }
 
@@ -75,7 +75,7 @@ JNIEXPORT jint JNICALL Java_ParsecSimulation_NativeAddSender (JNIEnv *env, jobje
     s = SendRequest(&r, gPort);
     ReceiveReply(s, (char *)&r, sizeof(Reply));
     /* close(s); */
-    printf("Native: AddSender\n");
+    //printf("Native: AddSender\n");
     return r.which;
 }	
 
@@ -96,7 +96,7 @@ JNIEXPORT jint JNICALL Java_ParsecSimulation_NativeAddTracer(JNIEnv *env, jobjec
     r.filt.proto = proto;
     s = SendRequest(&r, gPort);
     ReceiveReply(s, (char *)&r, sizeof(Reply));
-    printf("Native: AddTracer\n");
+    //printf("Native: AddTracer\n");
     return r.which;
 }
 
@@ -124,7 +124,7 @@ JNIEXPORT jint JNICALL Java_ParsecSimulation_NativeAddTCPSender (JNIEnv *env, jo
     s = SendRequest(&r, gPort);
     ReceiveReply(s, (char *)&r, sizeof(Reply));
     /* close(s); */
-    printf("Native: AddTCPSender\n");
+    //printf("Native: AddTCPSender\n");
     return r.which;
 }	
 
@@ -138,7 +138,7 @@ JNIEXPORT jint JNICALL Java_ParsecSimulation_NativeAddTCPReceiver (JNIEnv *env, 
     s = SendRequest(&r, gPort);
     ReceiveReply(s, (char *)&r, sizeof(Reply));
     /* close(s); */
-    printf("Native: AddTCPReceiver\n");
+    //printf("Native: AddTCPReceiver\n");
     return r.which;
 }	
 
@@ -153,7 +153,7 @@ JNIEXPORT jint JNICALL Java_ParsecSimulation_NativeRemoveSender (JNIEnv *env, jo
     Request r;
     int s;
     
-    printf("Native: RemoveSender\n");
+    //printf("Native: RemoveSender\n");
     r.type = REMOVE_SENDER;
     r.which = (int)which;
     
@@ -173,7 +173,7 @@ JNIEXPORT jint JNICALL Java_ParsecSimulation_NativeAddReceiver (JNIEnv *env, job
     Request r;
     int s;
     
-    printf("Native: AddReceiver\n");
+    //printf("Native: AddReceiver\n");
     r.type = ADD_RECEIVER;
     r.which = (int)addr;
     r.tspecs[0] = (float)filter;
@@ -195,7 +195,7 @@ JNIEXPORT jint JNICALL Java_ParsecSimulation_NativeRemoveReceiver
     Request r;
     int s;
     
-    printf("Native: RemoveReceiver\n");
+    //printf("Native: RemoveReceiver\n");
     r.type = REMOVE_RECEIVER;
     r.which = (int)which;
     s = SendRequest(&r, gPort);
@@ -213,14 +213,14 @@ JNIEXPORT jint JNICALL Java_ParsecSimulation_NativeAddBB (JNIEnv *env, jobject o
 	Request r;
 	int s;
 
-	printf("Native: AddBB\n");
+	//printf("Native: AddBB\n");
 	r.type = ADD_BB;
 	r.domain = domain;
 
 	s = SendRequest(&r, gPort);
 	ReceiveReply(s, (char *)&r, sizeof(Reply));
 	/* close(s); */
-	printf("Native: AddBB with id: %d\n", r.which);
+	//printf("Native: AddBB with id: %d\n", r.which);
 	return r.which;
 }
 
@@ -235,7 +235,7 @@ JNIEXPORT jint JNICALL Java_ParsecSimulation_NativeAddRouter (JNIEnv *env, jobje
     Request r;
     int s;
     
-    printf("Native: AddRouter\n");
+    //printf("Native: AddRouter\n");
     
     if ( router_type == IROUTER)
 	r.type = ADD_ROUTER;
@@ -260,7 +260,7 @@ JNIEXPORT jint JNICALL Java_ParsecSimulation_NativeRemoveRouter (JNIEnv *env, jo
     Request r;
     int s;
     
-    printf("Native: RemoveRouter\n");
+    //printf("Native: RemoveRouter\n");
     r.type = REMOVE_ROUTER;
     r.which = (int)which;
     s = SendRequest(&r, gPort);
@@ -278,7 +278,7 @@ JNIEXPORT jint JNICALL Java_ParsecSimulation_NativeAddDirectedEdge (JNIEnv *env,
     Request r;	
     int s;
     
-    printf("Native: AddDirectedEdge\n");
+    //printf("Native: AddDirectedEdge\n");
     r.type = ADD_EDGE;
     r.source = (int)from;
     r.dest[0] = (int)to;
@@ -305,7 +305,7 @@ JNIEXPORT jint JNICALL Java_ParsecSimulation_NativeRemoveDirectedEdge (JNIEnv *e
     Request r;
     int s;
     
-    printf("Native: RemoveDirectedEdge\n");
+    //printf("Native: RemoveDirectedEdge\n");
     r.type = REMOVE_EDGE;
     r.source = (int)from;
     r.dest[0] = (int)to;
@@ -376,7 +376,7 @@ JNIEXPORT jint JNICALL Java_ParsecSimulation_NativeQuitSimulation (JNIEnv *env, 
     Request req;
     int busy_wait = 1;
   
-    printf("Native: QuitSimulation\n");
+    //printf("Native: QuitSimulation\n");
 
     if(s == -1)
     {
@@ -414,7 +414,7 @@ JNIEXPORT jint JNICALL Java_ParsecSimulation_NativeQuitSimulation (JNIEnv *env, 
 JNIEXPORT void JNICALL Java_ParsecSimulation_NativeHandoff (JNIEnv *env, jobject obj, jint rec, jint ha, jint oa, jint fa)
 {
     Request req;
-    printf("Native: Handoff\n");
+    //printf("Native: Handoff\n");
     req.which = rec;
     req.source = oa;
     req.dest[0] = fa;
@@ -436,7 +436,7 @@ JNIEXPORT jint JNICALL Java_ParsecSimulation_NativeResetSimulation (JNIEnv *env,
     Request r;
     int s;
     
-    printf("Native: ResetSimulation\n");
+    //printf("Native: ResetSimulation\n");
     r.type = RESET;
     s = SendRequest(&r, gPort);
     /* close(s); */

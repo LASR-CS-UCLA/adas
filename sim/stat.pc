@@ -5,6 +5,8 @@
 #include "messages.h" 
 #include <stdlib.h>
 
+FILE* stattrace;
+
 /* Entity for gathering statistics about sent/received packets, drops and reasons for drops */
 int Find(struct Stat_entry_t* array, int size, int key)
 {
@@ -19,14 +21,12 @@ int Find(struct Stat_entry_t* array, int size, int key)
 
 void Print(struct Stat_entry_t st)
 {
-    printf("Node id: %d\n",st.node_id);
-    printf("Sent: %d\n",st.sent);
-    printf("Received: %d\n",st.received);
-    printf("Dropped: %d\n",st.dropped);
-    printf("TTLDropped: %d\n",st.ttldropped);
-    printf("Spam: %d\n",st.spam);
-		//	printf("Queued: %d\n", st.queued);
-    printf("\n");
+    fprintf(stattrace,"Node id: %d\n",st.node_id);
+    fprintf(stattrace,"Sent: %d\n",st.sent);
+    fprintf(stattrace,"Received: %d\n",st.received);
+    fprintf(stattrace,"Dropped: %d\n",st.dropped);
+    fprintf(stattrace,"TTLDropped: %d\n",st.ttldropped);
+    fprintf(stattrace,"Spam: %d\n\n\n",st.spam);
 }	
 
 entity Statistics(ename driver)
@@ -41,6 +41,8 @@ entity Statistics(ename driver)
     int packetsTTLDropped=0;
     int packetsSpamDropped=0;
 		int packetsQueued=0;
+
+    stattrace=fopen("traces/statistics.txt","a");
     
     for (node_count = 0, top_over_tag = 0; top_over_tag == 0;)
 	{
@@ -116,44 +118,44 @@ entity Statistics(ename driver)
 	    or receive (end_statistics tt) 
 	      {
 		  int i;
-		  printf("***************** STATISTICS **********************\n"); 
-		  printf("** Senders: \n");
+		  fprintf(stattrace,"***************** STATISTICS **********************\n"); 
+		  fprintf(stattrace,"** Senders: \n");
 		  for(i=0;i<node_count;i++)
 		      if(nodes[i].node_type==SENDER)
 			  {
 			      Print(Node_stat[i]);
 			      packetsSent+=Node_stat[i].sent;
 			  }
-		  printf("\n** Receivers:\n");
+		  fprintf(stattrace,"\n** Receivers:\n");
 		  for(i=0;i<node_count;i++)
 		      if(nodes[i].node_type==RECEIVER)
 			  {
 			      Print(Node_stat[i]);
 			      packetsReceived+=Node_stat[i].received;
 			  }
-		  printf("\n** Routers: \n");
+		  fprintf(stattrace,"\n** Routers: \n");
 		  for(i=0;i<node_count;i++)
 			if((nodes[i].node_type==ROUTER)||(nodes[i].node_type==ROUTER_BORDER))
 			    Print(Node_stat[i]);
-		  printf("\n** TCP_Senders:\n");
+		  fprintf(stattrace,"\n** TCP_Senders:\n");
 		  for(i=0;i<node_count;i++)
 		      if(nodes[i].node_type==TCP_SENDER)
 			  {
 			      Print(Node_stat[i]);
 			      packetsSent+=Node_stat[i].sent;
 			  }
-		  printf("\n** TCP_Receivers: \n");
+		  fprintf(stattrace,"\n** TCP_Receivers: \n");
 		  for(i=0;i<node_count;i++)
 		      if(nodes[i].node_type==TCP_RECEIVER)
 			  {
 			      packetsReceived+=Node_stat[i].received;
 			      Print(Node_stat[i]);
 			  }
-		  printf("\n** BBs: \n");
+		  fprintf(stattrace,"\n** BBs: \n");
 		  for(i=0;i<node_count;i++)
 		   if(nodes[i].node_type==BB)
 			  Print(Node_stat[i]);
-		  printf("\n*************** TOTAL STATISTICS *******************\n"); 
+		  fprintf(stattrace,"\n*************** TOTAL STATISTICS *******************\n"); 
 		  for(i=0;i<node_count;i++)
 		      {
 			  packetsDropped+=Node_stat[i].dropped;
@@ -162,13 +164,12 @@ entity Statistics(ename driver)
 				if((nodes[i].node_type==ROUTER)||(nodes[i].node_type==ROUTER_BORDER))
 					packetsQueued+=Node_stat[i].queued;
 		      }		
-		  printf("Total sent: %d\n",packetsSent);
-		  printf("Total received: %d\n",packetsReceived);
-		  printf("Total dropped: %d\n",packetsDropped);
-		  printf("Total TTL dropped: %d\n",packetsTTLDropped);
-		  printf("Total spam dropped: %d\n",packetsSpamDropped);
-			//			printf("Total Queued: %d\n", packetsQueued);
-		  printf("\n*************** END STATISTICS *******************\n"); 
+		  fprintf(stattrace,"Total sent: %d\n",packetsSent);
+		  fprintf(stattrace, "Total received: %d\n",packetsReceived);
+		  fprintf(stattrace,"Total dropped: %d\n",packetsDropped);
+		  fprintf(stattrace,"Total TTL dropped: %d\n",packetsTTLDropped);
+		  fprintf(stattrace,"Total spam dropped: %d\n",packetsSpamDropped);
+		  fprintf(stattrace,"\n*************** END STATISTICS *******************\n"); 
 
 	      }
 	}

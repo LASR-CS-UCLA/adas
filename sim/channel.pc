@@ -16,6 +16,7 @@ int numPacketsDropped=0;
 int numPacketsSpam=0;
 int numPacketsReceived=0;
 int numPacketsSent=0;
+FILE* chantrace;
 
 entity CHANNEL(ename creator, int idnum, int success_rate, int meas_type, int trace_level, ename stat) stacksize(1000000)
 {
@@ -27,6 +28,8 @@ entity CHANNEL(ename creator, int idnum, int success_rate, int meas_type, int tr
     int	cur_node;
     clocktype time_now;
 	
+    chantrace=fopen("traces/packettrace.txt","a");
+
     /* Initialization */
     ip_info.node_count = 0;
     ip_info.success_rate = success_rate;
@@ -513,10 +516,10 @@ creator)
 
     if (out_if1!=out_if2 && my_id!=iphdr.ip_src && is_filter==1 && next1>=0)
 	{ 
-	    printf("TIME %d: Node %d spam source %d destined for %d lasthop %d going thru %d interface %d\n",simclock(),my_id,iphdr.ip_src,iphdr.ip_dst,lasthop,next1,out_if1 );
-	    printf("Should be dist to source %d using %d and interface %d \n",dist2, next2,out_if2 );
+	    fprintf(chantrace, "TIME %d: Node %d is dropping spam packet with number %d\n", (int)(simclock()/(float)TU_SEC),my_id, iphdr.seqnum); 
+	    fprintf(chantrace, "\t packet sent from %d destined for %d lasthop %d\n",iphdr.ip_src,iphdr.ip_dst,lasthop);
+	    fprintf(chantrace, "\t should be distance to source %d using nexthop %d\n",dist2, next2);
 	    numPacketsSpam++;
-	    printf("%d Dropping spam packet with number %d\n",my_id,iphdr.seqnum);
 	    send report_spam{
 		2, my_id
 		  } to stat;
@@ -567,7 +570,6 @@ creator)
                   erouter = ur1.egress_router;
     		if (dist1>=ROUTING_BELLMANFORD_INFINITY)
 		{
-		printf("dropping one hop loop between %d and %d\n",my_id, lasthop);
 		send report_dropped{
 			2, my_id
 			} to stat;
@@ -843,9 +845,6 @@ creator)
 	    else 
 		{
 #endif /* TUNNEL */
-		   if (nexthop==lasthop)
-			printf("one hop loop between %d and %d dist %d\n",my_id, lasthop, dist1);
-
                     send Upcall {DATA, ROUTER, self, my_id, nexthop, iphdr.ip_src,simclock()} to creator;
 		    res = enqueue_packet(ip_infop,my_id,nexthop,iphdr, payload,size, index, n_id, stat);
 		    if(res) 

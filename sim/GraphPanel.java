@@ -321,7 +321,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
   void addEdge(String from, String to, int len, long delay, long bw,
 			   int quetype, int min_thres, int max_thres, int quesize,
 							 int pquesize) {
-                System.out.println("adding edge");
+                //System.out.println("adding edge");
 		addEdge(findNode(from), findNode(to), len, delay, bw, quetype,
 						min_thres, max_thres, quesize, pquesize);
   }	
@@ -659,11 +659,9 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
     offgraphics.setColor(getBackground());
     if (changed)
     {
-	System.out.println("Repainting, value changed");
+	//System.out.println("Repainting, value changed");
     	offgraphics.fillRect(0, 0, d.width, d.height);
     }
-    // we don't have view overlap ALTHOUGH perhaps we should have to
-    // show group memberships ??????
 
     for (int i = 0 ; i < nedges ; i++) {
       Edge e = edges[i];
@@ -717,10 +715,10 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 				offgraphics.setColor(Color.white);
 				//offgraphics.drawPolygon(xarray, yarray, 4);
 				//offgraphics.fillPolygon(xarray, yarray, 4);
-				offgraphics.fillOval(e.oldx0, e.oldy0,10,10);
+				offgraphics.fillOval(e.oldx0, e.oldy0,(int)(10*scale),(int)(10*scale));
 				e.had_packet=false;
 				offgraphics.setColor(Color.black);
-				offgraphics.drawLine(e.oldx0, e.oldy0, e.oldx1, e.oldy1);
+				//offgraphics.drawLine(e.oldx0, e.oldy0, e.oldx1, e.oldy1);
 				for(int ij=0;ij<1000;ij++);
 			}
 
@@ -756,7 +754,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 					int yarray[]={y0, y1, y2, y3};
 					//offgraphics.drawPolygon(xarray, yarray, 4);
 					//offgraphics.fillPolygon(xarray, yarray, 4);
-					offgraphics.fillOval(x0, y0,10,10);
+					offgraphics.fillOval(x0, y0,(int)(10*scale),(int)(10*scale));
 					e.oldx0=x0;
 					e.oldy0=y0;
 					e.oldx1=x1;
@@ -1061,8 +1059,6 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 					int o[] = new int[1];
 			  
 					mr.getData(n);
-					System.out.println(" NEW: " + n[0] + "ExternalID: " +
-														 pick.externalID);
 					if (n[0] >= 0 && n[0] < nnodes)
 						handoff(pick.externalID, n[0]);
 				}
@@ -1088,30 +1084,30 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 					start = p.getStartTime();
 					stop = p.getStopTime();
 			
-					System.out.println("Sender Type: " + sender_type);
-					System.out.println("Sendet Traffic: " + sender_traffic);
-					System.out.println("Num of Recs: " + num_of_recs);
+					//System.out.println("Sender Type: " + sender_type);
+					//System.out.println("Sendet Traffic: " + sender_traffic);
+					//System.out.println("Num of Recs: " + num_of_recs);
 
-					for(int i =0; i < num_of_recs; i++)
-						System.out.println("Destination["+i+"]: " + m[i]);
+					//for(int i =0; i < num_of_recs; i++)
+					//	System.out.println("Destination["+i+"]: " + m[i]);
 							   
 		
-					for (int i = 0; i < tmp.length; i++)
-						System.out.println(i + "=" + tmp[i]);
+					//for (int i = 0; i < tmp.length; i++)
+					//	System.out.println(i + "=" + tmp[i]);
 
 					int s = simulation.AddSender(this.cur_domain, m, tmp, num_of_recs, sender_type,
 						sender_traffic, start, stop);
 					addSender("Sender "+itemCount, num_of_recs, x,y,s, sender_type,
 										sender_traffic, start,stop);
 					pick = nodes[findNode("Sender "+itemCount)];
-					System.out.println(""+ (m[0] < 0xE0000000));
+					//System.out.println(""+ (m[0] < 0xE0000000));
 
 					if (m[0] < 0xE0000000) {
 						// Unicast Sender 
 					} else {
 						for (k = 0; k < nmcastgroups; k++) {
-							System.out.println("Comparing: "
-																 +m[0]+" "+mcast[k].addr);
+							//System.out.println("Comparing: "
+							//									 +m[0]+" "+mcast[k].addr);
 							if (m[0] == mcast[k].addr) {
 								// without the type cast to int it doesn't work WHY?
 								((Sender)pick).groupColor = mcast[k].mycolor;
@@ -1208,7 +1204,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 				case GraphPanel.ADD_TCP_RECEIVER:
 					addReceiver("Receiver "+itemCount, x, y,
 											simulation.AddTCPReceiver(this.cur_domain));
-					System.out.println("Back in GraphPanel");
+					//System.out.println("Back in GraphPanel");
 					pick = nodes[findNode("Receiver "+itemCount)];
 					((Receiver)pick).groupindex = -1;
 					((Receiver)pick).filter = false;
@@ -1318,12 +1314,12 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 				bestdist = dist;
 			}
 		}
-		System.out.println("Chosen node "+newPick.lbl);
+		//System.out.println("Chosen node "+newPick.lbl);
 		if (newPick!=null)
 		{
 			if (newPick.isSender())
 			{
-				System.out.println("Link sender "+newPick.lbl);
+				//System.out.println("Link sender "+newPick.lbl);
                         	pointone=newPick;
                         	return;
 			}
@@ -1336,7 +1332,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 				{
 					if (createType==BIND_PAIRS)
 					{
-					System.out.println("Receiver "+index+" is already linked to "+pointone.lbl);
+					//System.out.println("Receiver "+index+" is already linked to "+pointone.lbl);
 					return;
 					}
 					else
@@ -1363,7 +1359,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 			}
 			else
 			{
-			System.out.println("adding link between "+pointone.lbl+" and "+newPick.lbl);
+			System.out.println("Adding link between "+pointone.lbl+" and "+newPick.lbl);
                         ((Sender)pointone).dest_addr[pointone.num_of_receivers] = index;
 			pointone.num_of_receivers++;
 			changed = true;
@@ -1400,7 +1396,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 }
     if ((newPick != pick) && (createType == BIND_PAIRS)) {
 	if (pick.isSender() && newPick.isReceiver())
-	System.out.println("adding link between "+pick.lbl+" and "+newPick.lbl);
+	System.out.println("Adding link between "+pick.lbl+" and "+newPick.lbl);
 	}
     if (line) {
 
@@ -1464,7 +1460,7 @@ class GraphPanel extends Canvas implements Runnable, FocusListener, AdjustmentLi
 		break;
 	  }
 	}	
-	System.out.println("OLD: " + o);
+	//System.out.println("OLD: " + o);
 
 	removeEdge(id, o);
 	addEdge(n, id, EDGE_WEIGHT+25*COST, GraphPanel.DELAY, GraphPanel.BW,
@@ -1518,7 +1514,7 @@ public void focusLost(FocusEvent e)
 
 public void adjustmentValueChanged(AdjustmentEvent e)
 {
-        System.out.println("scrolled");
+        //System.out.println("scrolled");
         changed=true;
         repaint();
 }

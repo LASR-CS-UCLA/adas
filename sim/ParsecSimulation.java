@@ -222,8 +222,7 @@ class ParsecSimulation {
 		else if (message_type==GraphPanel.TOPOLOGY)
 		{
 			System.out.println("TOPOLOGY received");
-			for (int i=0;i<3;i++)
-			    System.out.println("");
+			System.out.println("from "+from+" to "+to);
 		}
 		panel.update();	
   } // UpdateColors()	

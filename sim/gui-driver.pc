@@ -912,7 +912,7 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
     clocktype internal_steps;
 
     internal_steps = (clocktype)(steps * TU_SEC);
-    printf("Steps %d\n ",internal_steps);
+    printf("\nSteps %d\n ",steps);
     send Upcall{
            TIME, -1, self, 0, 0, 0, simclock()
     } to self after GUI_TIMER_INTERVAL;
@@ -1043,14 +1043,17 @@ void simulate(int delay, int steps, int nogui, int sock, int trace_level)
 	   {
 			  int i;
 			  rep.type = TOPOLOGY;
-			  rep.which = 0;
+                          rep.which = event.src;
+                          rep.source = event.fromnode;
+
 			  printf("GUI DRIVER SENDING TOPOLOGY\n");
-		          for(i=0;i<MAX_REC_NUM;i++)
+		          //for(i=0;i<event.tonode;i++)
 			  {
-			  rep.dest[i] = event.topology[i];
-			  printf("%d ",rep.dest[i]);
+			  rep.dest[0] = event.tonode;
+			  printf("Sending topology %d ",rep.dest[0]);
+			  write_data(sock, (char *)&rep,sizeof(Request));
 			  }
-			  write_data(sock, (char *)&rep, sizeof(Request));
+
 		  	  send Upcall{
 		      		TIME, -1, self, 0, 0, 0, simclock()
 		  	  } to self after GUI_TIMER_INTERVAL;

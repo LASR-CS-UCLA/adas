@@ -9,7 +9,7 @@ BB(int id, int domain)
     externalID = id;
 		domain_num = domain;
 		fixedColor = nodeColor = new Color(255, 0, 0);
-		System.out.println("Painting Bandwidth Broker");
+		//System.out.println("Painting Bandwidth Broker");
 	
 		selectColor = Color.red;
 		linked = false;
