@@ -447,7 +447,7 @@ void 	start_simulation(int initial_seed, int trace_level, int filter_policy, int
     message	BBentity bbentity;
     int		bnum;
     short   	seeds[3];
-    FILE* chantrace;
+    FILE* chantrace=fopen("traces/chantrace.txt","w");
     seeds[0] = seeds[1] = seeds[2] = 0; //(short)initial_seed;
 
     ParsecStatistics = new Statistics(self);
@@ -599,6 +599,16 @@ void 	start_simulation(int initial_seed, int trace_level, int filter_policy, int
   send top_over{} to dvmrp;
   send top_over{} to tcp;
   send top_over{} to ralloc;
+  /* save address to domain mapping for every node */
+  for (i = 0; i < n_nodes; i++)
+  {
+  	for (j = 0; j < n_domains; j++)
+  	{
+		send map_node_domain{i,Nodes[i].domain} to rip[j];
+		send map_node_domain{i,Nodes[i].domain} to ia[j];
+	}
+		send map_node_domain{i,Nodes[i].domain} to bgp;
+  }
   for (j = 0; j < n_domains; j++)
       send top_over{} to rip[j];
   for (j = 0; j < n_domains; j++)

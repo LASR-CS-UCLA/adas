@@ -46,6 +46,7 @@ entity Statistics(ename driver)
     int TreeSize=0;
     int TableSize=0;
     long IA_bandwidthCost=0;
+    long RIP_bandwidthCost=0;
 
     stattrace=fopen("traces/statistics.txt","w");
     pptrace=fopen("traces/paper.txt","a");
@@ -142,6 +143,12 @@ entity Statistics(ename driver)
 				TreeSize+=iac.tree_size;
 				TableSize+=iac.table_size;
 			}
+			receive (RIP_bandwidth_cost rip)
+			{
+				RIP_bandwidthCost+=rip.cost;
+				//TreeSize+=iac.tree_size;
+				//TableSize+=iac.table_size;
+			}
 		  }
 		  TreeSize/=domains;
 		  TableSize/=domains;
@@ -199,10 +206,11 @@ entity Statistics(ename driver)
 		  fprintf(stattrace,"Total TTL dropped: %d\n",packetsTTLDropped);
 		  fprintf(stattrace,"Total spam dropped: %d\n",packetsSpamDropped);
 		  fprintf(stattrace,"Total IA bandwidth cost: %d\n",IA_bandwidthCost);
+		  fprintf(stattrace,"Total RIP bandwidth cost: %d\n",RIP_bandwidthCost);
 		  fprintf(stattrace,"Avg tree size: %d\n",TreeSize);
 		  fprintf(stattrace,"Avg table size: %d\n",TableSize);
-		  fprintf(pptrace,"%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n",node_count,packetsSent,packetsBadSent,packetsReceived,packetsDropped,
-			packetsTTLDropped,packetsSpamDropped,IA_bandwidthCost,TreeSize,TableSize);
+		  fprintf(pptrace,"%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n",node_count,packetsSent,packetsBadSent,packetsReceived,packetsDropped,
+			packetsTTLDropped,packetsSpamDropped,IA_bandwidthCost,TreeSize,TableSize, RIP_bandwidthCost);
 		  fprintf(stattrace,"\n*************** END STATISTICS *******************\n"); 
 
 	      }

@@ -910,6 +910,7 @@ TextListener, WindowListener, ComponentListener
 					
 					
 					int sender_type = Integer.parseInt(input.readLine());
+					System.out.println("Sender type ------"+sender_type);
 					int sender_traffic = Integer.parseInt(input.readLine());
 					/* BE/EF */
 									
@@ -1350,6 +1351,7 @@ TextListener, WindowListener, ComponentListener
 			sender_type = -1;
 		}
 			
+		System.out.println("stype|"+stype+"|Sender type ++++"+sender_type);
 		rest = rest.substring(rec_pos+1);
 		
 		rec_pos = rest.indexOf(",");

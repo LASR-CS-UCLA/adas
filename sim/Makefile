@@ -554,7 +554,8 @@ ParsecSimulation.o: ./include/Common.h ./include/Util.h /usr/include/assert.h
 ./rip/bellmanford.o: ./rip/bellmanford.h rip/ripvars.h ./include/messages.h
 ./rip/bellmanford.o: ./incoming/ia.h ./rip/ripvars.h ./include/API.h
 ./rip/bellmanford.o: ./include/ip.h ./include/Common.h incoming/iavars.h
-./rip/bellmanford.o: /usr/include/limits.h /usr/include/bits/posix1_lim.h
+./rip/bellmanford.o: ./include/stat.h /usr/include/limits.h
+./rip/bellmanford.o: /usr/include/bits/posix1_lim.h
 ./rip/bellmanford.o: /usr/include/bits/local_lim.h
 ./rip/bellmanford.o: /usr/include/linux/limits.h
 ./rip/bellmanford.o: /usr/include/bits/posix2_lim.h

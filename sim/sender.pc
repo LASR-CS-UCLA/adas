@@ -24,8 +24,10 @@ int send_datapacket(FILE *out,  sockaddr_in src, ename channel, traffic_char *sc
     switch(schar->sender_type) 
 	{
 	case (EXPO):
+            //printf("EXPONENTIAL\n");
 	    if (schar->status == ON) 
 		{
+		    //printf("Time %d ON\n",simclock());
 		    if (simclock() < schar->on_fin) 
 			{ /* we're still in the ON period */
 			    send_packet = 1;
@@ -53,6 +55,7 @@ int send_datapacket(FILE *out,  sockaddr_in src, ename channel, traffic_char *sc
 		} 
 	    else 
 		{ /* OFF */
+		    //printf("Time %d OFF\n",simclock());
 		    if (simclock() < schar->off_fin)
 			send_packet = 0; /* still in OFF period */
 		    else 
@@ -137,7 +140,7 @@ int send_datapacket(FILE *out,  sockaddr_in src, ename channel, traffic_char *sc
 
 	    ipheader.ip_p  = IPPROTO_UDP;
 	    ipheader.ip_ttl =  TTL_MAX;
-	    ipheader.ip_v = IPVERSION;
+	    ipheader.ip_v = 0;
 	    ipheader.ip_hl = sizeof(struct ip)/4;
 	    ipheader.ip_len = schar->packet_size + sizeof(struct udphdr) + sizeof(struct ip);
 	    
@@ -188,7 +191,7 @@ int send_datapacket(FILE *out,  sockaddr_in src, ename channel, traffic_char *sc
 
 	    ipheader.ip_p  = IPPROTO_UDP;
 	    ipheader.ip_ttl =  TTL_MAX;
-	    ipheader.ip_v = IPVERSION;
+	    ipheader.ip_v = 1;
 	    ipheader.ip_hl = sizeof(struct ip)/4;
 	    ipheader.ip_len = schar->packet_size + sizeof(struct udphdr) + sizeof(struct ip);
 	    
@@ -269,11 +272,12 @@ entity RSVP_Sender(ename driver, sockaddr_in dest[MAX_REC_NUM], int rec_num,sock
     float increment;
     double nic,lognic,prodnic;
     sprintf(node_id, ".%d", src.sin_addr);
-
+    printf("Sender type %d\n",sender_type);
     dseed[0]= dseed[1]= dseed[2]= src.sin_addr +10; /* since addr could be 0 */
     next_time=10*TU_SEC;
     delay = expo(SENDER_DELAY, dseed);
-    
+    for (i=0;i<NUM_OF_TPARMS;i++)
+	printf("%f\n",tspec_parms[i]);
     /* Fill the traffic characteristics */
     
     for(i = 0; i < rec_num; i++) 
@@ -290,11 +294,14 @@ entity RSVP_Sender(ename driver, sockaddr_in dest[MAX_REC_NUM], int rec_num,sock
     sender_char.sender_traffic = sender_traffic;
     sender_char.peak_rate = tspec_parms[0];
     sender_char.on_period = tspec_parms[1] * TU_MSEC;
+    printf("On %f\n",sender_char.on_period);
     sender_char.packet_size = tspec_parms[2];
     sender_char.beta = tspec_parms[3];
     sender_char.off_period = tspec_parms[4] * TU_MSEC;
+    printf("Off %f\n",sender_char.off_period);
     sender_char.gamma = tspec_parms[5];
     sender_char.data_interval = (int) floor(sender_char.packet_size * TU_SEC / sender_char.peak_rate);
+    printf("Data interval %d on period %f off period %f\n",sender_char.data_interval, sender_char.on_period, sender_char.off_period);
     sender_char.last_on = (clocktype) 0;
     sender_char.last_off = (clocktype) 0;
     if(tspec_parms[7]) 
@@ -441,7 +448,7 @@ entity RSVP_Sender(ename driver, sockaddr_in dest[MAX_REC_NUM], int rec_num,sock
 				   on = 0;
   				}
 			   suc = send_datapacket(out, src, channel, &sender_char, dseed, trace_level, stat,0);				
-			   if (bad_traffic && timenow>=next_time)
+			   if ((bad_traffic /*|| src.sin_addr==8*/) && timenow>=next_time)
 			   {
 				suc = send_datapacket(out, src, channel, &sender_char, dseed, trace_level, stat,1);
 			 	increment=(float)rand()/INT_MAX;
