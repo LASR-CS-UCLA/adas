@@ -1,0 +1,9 @@
+#<method keyword><number of graphs>[<initial seed>]
+#< # stubs.xit><#t-s edges><#s-s edges>
+#<n><scale><edgemethod><alpha>[<beta>][<gamma>]
+#number of nodes = 1*4*(1+8)=36
+ts 1 47
+1 1 1
+1 20 3 0.8
+4 20 3 0.6
+8 10 3 0.42
